@@ -20,6 +20,8 @@ Frame types:
 
 from __future__ import annotations
 
+import logging
+import math
 import os
 from functools import lru_cache
 
@@ -38,12 +40,15 @@ from qvp.visuals.layout import (
     measure_text,
     reshape_arabic,
 )
+from qvp.visuals.transitions import compute_transition_frames
 from qvp.visuals.word_highlight import (
     WordHighlight,
     WordState,
     compute_ayah_progress,
     compute_word_states,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ─── Theme loading ──────────────────────────────────────────────────
@@ -587,3 +592,346 @@ def render_rakat_label(
     draw.text((x, y), label, fill=text_color, font=font)
 
     return img
+
+
+# ─── Layout precomputation ────────────────────────────────────────────
+
+
+def _precompute_layout(words: list[dict], theme: dict) -> LayoutResult:
+    """Pre-compute word layout for an ayah (reused across all its frames)."""
+    word_texts = [w.get("text", "") for w in words]
+    arabic_font = _font(theme, "arabic_font", "arabic_size")
+    layout_cfg = theme.get("layout", {})
+    typo = theme.get("typography", {})
+    return layout_ayah_words(
+        word_texts,
+        font=arabic_font,
+        vertical_position=layout_cfg.get("arabic_vertical_position", 0.38),
+        line_height_multiplier=typo.get("arabic_line_height", 2.0),
+    )
+
+
+# ─── Frame saving ─────────────────────────────────────────────────────
+
+
+def _save_frame(img: Image.Image, frame_dir: str, frame_idx: int) -> None:
+    """Save a single frame as a PNG file."""
+    path = os.path.join(frame_dir, f"frame_{frame_idx:06d}.png")
+    img.save(path, "PNG")
+
+
+# ─── Rakat-set grouping ───────────────────────────────────────────────
+
+
+def _group_ayahs_into_rakat_sets(
+    ayahs: list[dict],
+    rakat_per_video: int,
+) -> list[tuple[str, list[dict]]]:
+    """
+    Group ayahs into rakat sets for frame directory organisation.
+
+    If ayahs have a ``rakat`` field, they are grouped by rakat number
+    into sets of *rakat_per_video*.  Otherwise all ayahs go into a
+    single group called ``all_frames``.
+
+    Returns:
+        List of ``(directory_name, ayahs)`` tuples.
+    """
+    if not ayahs:
+        return []
+
+    has_rakat = any(a.get("rakat") is not None for a in ayahs)
+
+    if not has_rakat:
+        return [("all_frames", ayahs)]
+
+    # Group ayahs by rakat number
+    by_rakat: dict[int, list[dict]] = {}
+    for a in ayahs:
+        r = a.get("rakat", 1)
+        by_rakat.setdefault(r, []).append(a)
+
+    sorted_rakats = sorted(by_rakat.keys())
+
+    groups: list[tuple[str, list[dict]]] = []
+    for i in range(0, len(sorted_rakats), rakat_per_video):
+        set_rakats = sorted_rakats[i : i + rakat_per_video]
+        set_ayahs: list[dict] = []
+        for r in set_rakats:
+            set_ayahs.extend(by_rakat[r])
+        label = f"rakat_{set_rakats[0]:02d}-{set_rakats[-1]:02d}"
+        groups.append((label, set_ayahs))
+
+    return groups
+
+
+# ─── Per-rakat-set frame renderer ─────────────────────────────────────
+
+
+def _render_rakat_set_frames(
+    ayahs: list[dict],
+    frame_dir: str,
+    fps: int,
+    ms_per_frame: float,
+    theme: dict,
+    trans_cfg: dict,
+    ameen_style: str,
+    global_ayah_offset: int,
+    total_ayah_count: int,
+) -> int:
+    """
+    Render all frames for one rakat set into *frame_dir*.
+
+    Handles ayah frames, transitions (dissolve / fade-to-black),
+    bismillah cards, ameen cards, and rakat labels.
+
+    Returns:
+        Total number of frames written.
+    """
+    frame_idx = 0
+    prev_frame: Image.Image | None = None
+    prev_surah: int | None = None
+    prev_rakat: int | None = None
+
+    for i, ayah in enumerate(ayahs):
+        surah = ayah.get("surah", 0)
+        ayah_num = ayah.get("ayah", 0)
+        rakat = ayah.get("rakat")
+        words = ayah.get("words", [])
+        surah_name = ayah.get("surah_name", "")
+        english = ayah.get("english", "")
+        total_in_surah = ayah.get("total_ayahs", 0)
+        ayah_start = ayah.get("start_ms", 0)
+        ayah_end = ayah.get("end_ms", 0)
+
+        if total_ayah_count > 0:
+            overall_progress = (global_ayah_offset + i) / total_ayah_count
+        else:
+            overall_progress = 0.0
+
+        inserted_special = False
+
+        # ── Rakat change → rakat label ────────────────────────────
+        if (
+            prev_rakat is not None
+            and rakat is not None
+            and rakat != prev_rakat
+        ):
+            rakat_label_img = render_rakat_label(prev_rakat, theme)
+            rakat_tcfg = trans_cfg.get("between_rakats", {
+                "type": "fade_to_black",
+                "duration_ms": 1200,
+                "black_hold_ms": 500,
+            })
+
+            if prev_frame is not None:
+                for tf in compute_transition_frames(
+                    prev_frame, rakat_label_img, rakat_tcfg, fps
+                ):
+                    _save_frame(tf, frame_dir, frame_idx)
+                    frame_idx += 1
+
+            # Hold rakat label
+            hold_ms = rakat_tcfg.get("black_hold_ms", 500)
+            for _ in range(max(1, int(hold_ms * fps / 1000))):
+                _save_frame(rakat_label_img, frame_dir, frame_idx)
+                frame_idx += 1
+
+            prev_frame = rakat_label_img
+            inserted_special = True
+
+        # ── Surah change to non-Fatiha → bismillah card ──────────
+        if (
+            prev_surah is not None
+            and surah != prev_surah
+            and surah != 1
+        ):
+            bismillah_img = render_bismillah_card(surah_name, surah, theme)
+            surah_tcfg = trans_cfg.get("between_surahs", {
+                "type": "fade_to_black",
+                "duration_ms": 800,
+                "black_hold_ms": 300,
+            })
+
+            if prev_frame is not None:
+                for tf in compute_transition_frames(
+                    prev_frame, bismillah_img, surah_tcfg, fps
+                ):
+                    _save_frame(tf, frame_dir, frame_idx)
+                    frame_idx += 1
+
+            # Hold bismillah card for 2 seconds
+            for _ in range(fps * 2):
+                _save_frame(bismillah_img, frame_dir, frame_idx)
+                frame_idx += 1
+
+            prev_frame = bismillah_img
+            inserted_special = True
+
+        # ── Transition from special card / previous ayah ──────────
+        if prev_frame is not None and i > 0:
+            first_frame = render_ayah_frame(
+                words, ayah_start, theme,
+                surah_name=surah_name,
+                ayah_num=ayah_num,
+                total_ayahs=total_in_surah,
+                english_text=english,
+                overall_progress=overall_progress,
+            )
+            if inserted_special:
+                tcfg = {"type": "dissolve", "duration_ms": 300}
+            else:
+                tcfg = trans_cfg.get("between_ayahs", {
+                    "type": "dissolve",
+                    "duration_ms": 400,
+                })
+            for tf in compute_transition_frames(
+                prev_frame, first_frame, tcfg, fps
+            ):
+                _save_frame(tf, frame_dir, frame_idx)
+                frame_idx += 1
+
+        # ── Render ayah frames ────────────────────────────────────
+        if not words:
+            prev_surah = surah
+            prev_rakat = rakat
+            continue
+
+        layout_cache = _precompute_layout(words, theme)
+
+        t = float(ayah_start)
+        while t <= ayah_end:
+            frame_img = render_ayah_frame(
+                words, int(t), theme,
+                surah_name=surah_name,
+                ayah_num=ayah_num,
+                total_ayahs=total_in_surah,
+                english_text=english,
+                overall_progress=overall_progress,
+                layout_cache=layout_cache,
+            )
+            _save_frame(frame_img, frame_dir, frame_idx)
+            frame_idx += 1
+            prev_frame = frame_img
+            t += ms_per_frame
+
+        # ── Ameen card after Al-Fatiha (surah 1, ayah 7) ─────────
+        if surah == 1 and ayah_num == 7 and ameen_style == "card":
+            ameen_img = render_ameen_card(theme)
+
+            if prev_frame is not None:
+                for tf in compute_transition_frames(
+                    prev_frame, ameen_img,
+                    {"type": "dissolve", "duration_ms": 300}, fps,
+                ):
+                    _save_frame(tf, frame_dir, frame_idx)
+                    frame_idx += 1
+
+            # Determine hold duration from gap to next ayah, default 2s
+            ameen_hold_ms = 2000
+            if i + 1 < len(ayahs):
+                gap = ayahs[i + 1].get("start_ms", 0) - ayah_end
+                if 500 < gap < 10000:
+                    ameen_hold_ms = gap
+
+            for _ in range(max(1, int(ameen_hold_ms * fps / 1000))):
+                _save_frame(ameen_img, frame_dir, frame_idx)
+                frame_idx += 1
+
+            prev_frame = ameen_img
+
+        prev_surah = surah
+        prev_rakat = rakat
+
+    return frame_idx
+
+
+# ─── Main orchestrator ────────────────────────────────────────────────
+
+
+def render_all_frames(
+    config: dict,
+    clean_timeline: dict,
+    theme: dict,
+) -> list[str]:
+    """
+    Generate all video frames at 30fps for the full recording.
+
+    Produces one frame directory per rakat set (e.g. ``rakat_01-02/``)
+    containing sequential ``frame_XXXXXX.png`` files at 1920x1080.
+
+    Handles:
+
+    - Word-by-word highlighted ayah frames
+    - Dissolve transitions between ayahs
+    - Fade-to-black transitions between surahs (with bismillah card)
+    - Fade-to-black transitions between rakats (with rakat label)
+    - Ameen card after each Al-Fatiha recitation
+
+    Args:
+        config: Full pipeline config dict.
+        clean_timeline: Dict with ``"ayahs"`` key — a list of ayah dicts,
+            each containing at minimum:
+
+            - ``surah`` (int): 1-based surah number
+            - ``ayah`` (int): 1-based ayah number
+            - ``start_ms`` (int): start timestamp
+            - ``end_ms`` (int): end timestamp
+            - ``words`` (list[dict]): word dicts with
+              ``{text, start_ms, end_ms}``
+
+            Optional per-ayah fields:
+
+            - ``rakat`` (int): rakat number (enables per-set directories)
+            - ``surah_name`` (str): Arabic surah name for badge
+            - ``english`` (str): English translation
+            - ``total_ayahs`` (int): total ayahs in the surah
+        theme: Loaded theme dict.
+
+    Returns:
+        List of frame directory paths (one per rakat set).
+    """
+    fps = config.get("visuals", {}).get("fps", 30)
+    ms_per_frame = 1000.0 / fps
+    output_dir = config.get("output", {}).get("directory", "output/")
+    frames_base = os.path.join(output_dir, "frames")
+    rakat_per_video = config.get("rakat_per_video", 2)
+
+    trans_cfg = config.get("visuals", {}).get("transitions", {})
+    ameen_style = config.get("ameen", {}).get("style", "card")
+
+    ayahs = clean_timeline.get("ayahs", [])
+    if not ayahs:
+        print("  No ayahs in timeline — nothing to render")
+        return []
+
+    groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video)
+    total_ayah_count = len(ayahs)
+    global_ayah_idx = 0
+
+    print(f"  Rendering {total_ayah_count} ayahs into {len(groups)} frame sets at {fps}fps")
+
+    frame_dirs: list[str] = []
+
+    for group_idx, (set_label, group_ayahs) in enumerate(groups):
+        frame_dir = os.path.join(frames_base, set_label)
+        os.makedirs(frame_dir, exist_ok=True)
+
+        frame_count = _render_rakat_set_frames(
+            group_ayahs,
+            frame_dir,
+            fps,
+            ms_per_frame,
+            theme,
+            trans_cfg,
+            ameen_style,
+            global_ayah_idx,
+            total_ayah_count,
+        )
+
+        global_ayah_idx += len(group_ayahs)
+        frame_dirs.append(frame_dir)
+        duration_s = frame_count / fps
+        print(f"    {set_label}: {frame_count} frames ({duration_s:.1f}s)")
+
+    return frame_dirs

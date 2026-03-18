@@ -1,7 +1,8 @@
 """
 Tests for Stage 4: Visual Frame Rendering
 
-Tests layout, word highlighting, transitions, and frame rendering.
+Tests layout, word highlighting, transitions, frame rendering,
+and the render_all_frames orchestrator.
 Uses Pillow for image operations. No audio or Whisper model needed.
 """
 
@@ -37,10 +38,14 @@ from qvp.visuals.transitions import (
     render_black_frame,
 )
 from qvp.visuals.frame_renderer import (
+    _group_ayahs_into_rakat_sets,
     _hex_to_rgb,
+    _precompute_layout,
+    _save_frame,
     find_theme,
     get_default_theme,
     load_theme,
+    render_all_frames,
     render_ameen_card,
     render_ayah_frame,
     render_background,
@@ -549,3 +554,321 @@ class TestRenderSpecialCards:
         img = render_rakat_label(2, theme)
         assert img.size == (FRAME_WIDTH, FRAME_HEIGHT)
         assert img.mode == "RGB"
+
+
+# ═════════════════════════════════════════════════════════════════
+# Orchestrator helper tests
+# ═════════════════════════════════════════════════════════════════
+
+
+SAMPLE_AYAH_1 = {
+    "surah": 2,
+    "ayah": 1,
+    "rakat": 1,
+    "start_ms": 0,
+    "end_ms": 500,
+    "words": [
+        {"text": "ذَٰلِكَ", "start_ms": 0, "end_ms": 250},
+        {"text": "ٱلْكِتَـٰبُ", "start_ms": 250, "end_ms": 500},
+    ],
+    "surah_name": "البقرة",
+    "english": "That is the Book",
+    "total_ayahs": 286,
+}
+
+SAMPLE_AYAH_2 = {
+    "surah": 2,
+    "ayah": 2,
+    "rakat": 1,
+    "start_ms": 600,
+    "end_ms": 1100,
+    "words": [
+        {"text": "لَا", "start_ms": 600, "end_ms": 800},
+        {"text": "رَيْبَ", "start_ms": 800, "end_ms": 1100},
+    ],
+    "surah_name": "البقرة",
+    "english": "No doubt in it",
+    "total_ayahs": 286,
+}
+
+
+def _make_config(tmp_path, **overrides):
+    """Build a minimal config pointing output to tmp_path."""
+    cfg = {
+        "rakat_per_video": 2,
+        "visuals": {
+            "fps": 30,
+            "resolution": [1920, 1080],
+            "transitions": {
+                "between_ayahs": {"type": "dissolve", "duration_ms": 100},
+                "between_surahs": {"type": "fade_to_black", "duration_ms": 200, "black_hold_ms": 100},
+                "between_rakats": {"type": "fade_to_black", "duration_ms": 200, "black_hold_ms": 100},
+            },
+        },
+        "output": {"directory": str(tmp_path / "output")},
+        "ameen": {"style": "card"},
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+class TestGroupAyahsIntoRakatSets:
+    def test_groups_by_rakat(self):
+        ayahs = [
+            {"rakat": 1, "surah": 2, "ayah": 1},
+            {"rakat": 1, "surah": 2, "ayah": 2},
+            {"rakat": 2, "surah": 2, "ayah": 3},
+            {"rakat": 2, "surah": 2, "ayah": 4},
+            {"rakat": 3, "surah": 2, "ayah": 5},
+            {"rakat": 4, "surah": 2, "ayah": 6},
+        ]
+        groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video=2)
+        assert len(groups) == 2
+        assert groups[0][0] == "rakat_01-02"
+        assert groups[1][0] == "rakat_03-04"
+        assert len(groups[0][1]) == 4  # rakats 1-2
+        assert len(groups[1][1]) == 2  # rakats 3-4
+
+    def test_no_rakat_field(self):
+        ayahs = [
+            {"surah": 2, "ayah": 1},
+            {"surah": 2, "ayah": 2},
+        ]
+        groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video=2)
+        assert len(groups) == 1
+        assert groups[0][0] == "all_frames"
+        assert len(groups[0][1]) == 2
+
+    def test_empty_ayahs(self):
+        assert _group_ayahs_into_rakat_sets([], 2) == []
+
+    def test_uneven_rakat_grouping(self):
+        ayahs = [
+            {"rakat": 1}, {"rakat": 2}, {"rakat": 3},
+        ]
+        groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video=2)
+        assert len(groups) == 2
+        assert groups[0][0] == "rakat_01-02"
+        assert groups[1][0] == "rakat_03-03"
+
+
+class TestPrecomputeLayout:
+    def test_returns_layout_result(self):
+        theme = get_theme()
+        words = [
+            {"text": "بِسْمِ", "start_ms": 0, "end_ms": 500},
+            {"text": "ٱللَّهِ", "start_ms": 500, "end_ms": 1000},
+        ]
+        layout = _precompute_layout(words, theme)
+        assert isinstance(layout, LayoutResult)
+        assert len(layout.words) == 2
+
+    def test_empty_words(self):
+        theme = get_theme()
+        layout = _precompute_layout([], theme)
+        assert layout.words == []
+
+
+class TestSaveFrame:
+    def test_saves_png(self, tmp_path):
+        img = Image.new("RGB", (100, 100), (255, 0, 0))
+        _save_frame(img, str(tmp_path), 0)
+        path = tmp_path / "frame_000000.png"
+        assert path.exists()
+        loaded = Image.open(str(path))
+        assert loaded.size == (100, 100)
+
+    def test_sequential_numbering(self, tmp_path):
+        img = Image.new("RGB", (10, 10), (0, 0, 0))
+        _save_frame(img, str(tmp_path), 42)
+        assert (tmp_path / "frame_000042.png").exists()
+
+
+# ═════════════════════════════════════════════════════════════════
+# render_all_frames orchestrator tests
+# ═════════════════════════════════════════════════════════════════
+
+
+class TestRenderAllFrames:
+    def test_empty_timeline(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+        result = render_all_frames(config, {"ayahs": []}, theme)
+        assert result == []
+
+    def test_single_ayah_produces_frames(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+        timeline = {"ayahs": [SAMPLE_AYAH_1]}
+
+        result = render_all_frames(config, timeline, theme)
+
+        assert len(result) == 1
+        frame_dir = result[0]
+        assert os.path.isdir(frame_dir)
+
+        frames = [f for f in os.listdir(frame_dir) if f.endswith(".png")]
+        assert len(frames) > 0
+
+    def test_frame_files_are_valid_pngs(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+        timeline = {"ayahs": [SAMPLE_AYAH_1]}
+
+        result = render_all_frames(config, timeline, theme)
+        frame_dir = result[0]
+
+        first_frame = os.path.join(frame_dir, "frame_000000.png")
+        assert os.path.isfile(first_frame)
+        img = Image.open(first_frame)
+        assert img.size == (FRAME_WIDTH, FRAME_HEIGHT)
+        assert img.mode == "RGB"
+
+    def test_two_ayahs_include_transition(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+        timeline = {"ayahs": [SAMPLE_AYAH_1, SAMPLE_AYAH_2]}
+
+        result = render_all_frames(config, timeline, theme)
+        frame_dir = result[0]
+
+        frames = sorted(f for f in os.listdir(frame_dir) if f.endswith(".png"))
+        # Should have frames for ayah 1 + transition + ayah 2
+        # Each ayah is ~500ms at 30fps = ~15 frames each, plus transition
+        assert len(frames) > 20
+
+    def test_rakat_grouping_creates_directories(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+
+        ayah_r1 = {**SAMPLE_AYAH_1, "rakat": 1}
+        ayah_r2 = {**SAMPLE_AYAH_2, "rakat": 2, "start_ms": 1200, "end_ms": 1700}
+
+        timeline = {"ayahs": [ayah_r1, ayah_r2]}
+        result = render_all_frames(config, timeline, theme)
+
+        # Both rakats in same set (rakat_per_video=2)
+        assert len(result) == 1
+        assert "rakat_01-02" in result[0]
+
+    def test_multiple_rakat_sets(self, tmp_path):
+        config = _make_config(tmp_path, rakat_per_video=1)
+        theme = get_theme()
+
+        ayah_r1 = {**SAMPLE_AYAH_1, "rakat": 1}
+        ayah_r2 = {**SAMPLE_AYAH_2, "rakat": 2, "start_ms": 1200, "end_ms": 1700}
+
+        timeline = {"ayahs": [ayah_r1, ayah_r2]}
+        result = render_all_frames(config, timeline, theme)
+
+        assert len(result) == 2
+        assert "rakat_01-01" in result[0]
+        assert "rakat_02-02" in result[1]
+
+    def test_surah_change_inserts_bismillah(self, tmp_path):
+        """Changing from surah 1 to surah 2 should insert bismillah frames."""
+        config = _make_config(tmp_path)
+        theme = get_theme()
+
+        fatiha_ayah = {
+            "surah": 1, "ayah": 7, "rakat": 1,
+            "start_ms": 0, "end_ms": 200,
+            "words": [{"text": "صِرَاطَ", "start_ms": 0, "end_ms": 200}],
+            "surah_name": "الفاتحة",
+        }
+        surah2_ayah = {
+            "surah": 2, "ayah": 1, "rakat": 1,
+            "start_ms": 5000, "end_ms": 5200,
+            "words": [{"text": "ذَٰلِكَ", "start_ms": 5000, "end_ms": 5200}],
+            "surah_name": "البقرة",
+        }
+
+        timeline = {"ayahs": [fatiha_ayah, surah2_ayah]}
+
+        # Count frames without bismillah
+        config_no_ameen = {**config, "ameen": {"style": "none"}}
+        result = render_all_frames(config_no_ameen, timeline, theme)
+        frame_dir = result[0]
+        frame_count = len([f for f in os.listdir(frame_dir) if f.endswith(".png")])
+
+        # With bismillah transition + hold (~2s = 60 frames + transition frames),
+        # total should be much more than just 2 ayahs
+        assert frame_count > 30
+
+    def test_ameen_card_after_fatiha(self, tmp_path):
+        """Al-Fatiha ayah 7 should trigger ameen card."""
+        theme = get_theme()
+
+        fatiha_last = {
+            "surah": 1, "ayah": 7, "rakat": 1,
+            "start_ms": 0, "end_ms": 200,
+            "words": [{"text": "صِرَاطَ", "start_ms": 0, "end_ms": 200}],
+        }
+        next_ayah = {
+            "surah": 2, "ayah": 1, "rakat": 1,
+            "start_ms": 2500, "end_ms": 2700,
+            "words": [{"text": "ذَٰلِكَ", "start_ms": 2500, "end_ms": 2700}],
+            "surah_name": "البقرة",
+        }
+        timeline = {"ayahs": [fatiha_last, next_ayah]}
+
+        # With ameen (separate output dir)
+        config_with = _make_config(tmp_path / "with_ameen")
+        result_with = render_all_frames(config_with, timeline, theme)
+        count_with = len([f for f in os.listdir(result_with[0]) if f.endswith(".png")])
+
+        # Without ameen (separate output dir)
+        config_without = _make_config(tmp_path / "no_ameen", ameen={"style": "none"})
+        result_without = render_all_frames(config_without, timeline, theme)
+        count_without = len([f for f in os.listdir(result_without[0]) if f.endswith(".png")])
+
+        # Ameen version should have more frames (ameen card hold)
+        assert count_with > count_without
+
+    def test_no_rakat_field_uses_single_dir(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+
+        ayah_no_rakat = {
+            "surah": 2, "ayah": 1,
+            "start_ms": 0, "end_ms": 200,
+            "words": [{"text": "ذَٰلِكَ", "start_ms": 0, "end_ms": 200}],
+        }
+
+        timeline = {"ayahs": [ayah_no_rakat]}
+        result = render_all_frames(config, timeline, theme)
+
+        assert len(result) == 1
+        assert "all_frames" in result[0]
+
+    def test_sequential_frame_numbering(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+        timeline = {"ayahs": [SAMPLE_AYAH_1]}
+
+        result = render_all_frames(config, timeline, theme)
+        frame_dir = result[0]
+
+        frames = sorted(f for f in os.listdir(frame_dir) if f.endswith(".png"))
+        # Check numbering is sequential starting from 0
+        for i, fname in enumerate(frames):
+            expected = f"frame_{i:06d}.png"
+            assert fname == expected, f"Expected {expected}, got {fname}"
+
+    def test_ayah_without_words_skipped(self, tmp_path):
+        config = _make_config(tmp_path)
+        theme = get_theme()
+
+        empty_ayah = {
+            "surah": 2, "ayah": 1, "rakat": 1,
+            "start_ms": 0, "end_ms": 500,
+            "words": [],
+        }
+
+        timeline = {"ayahs": [empty_ayah]}
+        result = render_all_frames(config, timeline, theme)
+
+        # Should still create the directory but with 0 frames
+        assert len(result) == 1
+        frames = [f for f in os.listdir(result[0]) if f.endswith(".png")]
+        assert len(frames) == 0
