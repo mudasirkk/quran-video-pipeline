@@ -35,6 +35,9 @@ output/
 # Config (user-specific)
 config.yaml
 
+#Claude
+.claude/
+
 # Review server state
 .pipeline_state/
 
