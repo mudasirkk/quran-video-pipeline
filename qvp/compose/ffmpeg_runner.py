@@ -1,0 +1,184 @@
+"""
+Stage 5: FFmpeg Runner
+
+Builds and executes FFmpeg commands to combine frame sequences with
+audio into final MP4 video files.
+
+Handles:
+- Frame list file generation (concat demuxer format)
+- FFmpeg command construction from config
+- Subprocess execution with error reporting
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import subprocess
+import tempfile
+
+logger = logging.getLogger(__name__)
+
+
+def check_ffmpeg() -> str:
+    """
+    Verify that ffmpeg is available on PATH.
+
+    Returns:
+        Path to the ffmpeg executable.
+
+    Raises:
+        FileNotFoundError: If ffmpeg is not installed or not on PATH.
+    """
+    ffmpeg_path = shutil.which("ffmpeg")
+    if ffmpeg_path is None:
+        raise FileNotFoundError(
+            "ffmpeg not found in PATH. Install it from https://ffmpeg.org/download.html"
+        )
+    return ffmpeg_path
+
+
+def build_frame_list_file(
+    frame_dir: str,
+    fps: int = 30,
+    output_path: str | None = None,
+) -> str:
+    """
+    Build a concat demuxer file listing all frames in a directory.
+
+    Frames must be named ``frame_XXXXXX.png`` (zero-padded 6 digits).
+    The generated file uses the FFmpeg concat demuxer format::
+
+        file '/path/to/frame_000000.png'
+        duration 0.033333
+        file '/path/to/frame_000001.png'
+        duration 0.033333
+        ...
+        file '/path/to/frame_000999.png'
+
+    The last entry is repeated without a duration line, which is required
+    by the concat demuxer to avoid cutting off the final frame.
+
+    Args:
+        frame_dir: Directory containing ``frame_*.png`` files.
+        fps: Frame rate (determines duration per frame).
+        output_path: Where to write the list file.  Uses a temp file
+            if *None*.
+
+    Returns:
+        Path to the generated frame list file.
+
+    Raises:
+        ValueError: If no matching frame files are found.
+    """
+    frames = sorted(
+        f for f in os.listdir(frame_dir)
+        if f.startswith("frame_") and f.endswith(".png")
+    )
+
+    if not frames:
+        raise ValueError(f"No frame_*.png files found in {frame_dir}")
+
+    duration = 1.0 / fps
+
+    if output_path is None:
+        fd, output_path = tempfile.mkstemp(suffix=".txt", prefix="framelist_")
+        os.close(fd)
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        for frame_name in frames:
+            # Use forward slashes for cross-platform FFmpeg compatibility
+            frame_path = os.path.join(
+                os.path.abspath(frame_dir), frame_name
+            ).replace("\\", "/")
+            f.write(f"file '{frame_path}'\n")
+            f.write(f"duration {duration:.6f}\n")
+
+        # Repeat last file without duration (concat demuxer requirement)
+        last_path = os.path.join(
+            os.path.abspath(frame_dir), frames[-1]
+        ).replace("\\", "/")
+        f.write(f"file '{last_path}'\n")
+
+    return output_path
+
+
+def run_ffmpeg_compose(
+    frame_list_file: str,
+    audio_file: str,
+    output_file: str,
+    config: dict,
+) -> str:
+    """
+    Execute FFmpeg to compose frames + audio into a video.
+
+    Constructs and runs an FFmpeg command that:
+
+    1. Reads frames via the concat demuxer (``-f concat``)
+    2. Reads the audio track
+    3. Encodes video with H.264 (configurable codec/preset/CRF)
+    4. Encodes audio with AAC (configurable bitrate)
+    5. Writes an MP4 with ``faststart`` for streaming
+
+    Args:
+        frame_list_file: Path to concat demuxer text file.
+        audio_file: Path to audio file (WAV).
+        output_file: Path for the output MP4.
+        config: Full pipeline config dict — reads ``output`` and
+            ``visuals`` sections for codec/quality settings.
+
+    Returns:
+        *output_file* on success.
+
+    Raises:
+        FileNotFoundError: If ffmpeg is not available.
+        RuntimeError: If FFmpeg exits with a non-zero code.
+    """
+    ffmpeg_path = check_ffmpeg()
+
+    output_cfg = config.get("output", {})
+    visuals_cfg = config.get("visuals", {})
+    fps = visuals_cfg.get("fps", 30)
+
+    cmd = [
+        ffmpeg_path,
+        "-f", "concat",
+        "-safe", "0",
+        "-i", frame_list_file,
+        "-i", audio_file,
+        "-r", str(fps),
+        "-c:v", output_cfg.get("video_codec", "libx264"),
+        "-preset", output_cfg.get("video_preset", "medium"),
+        "-crf", str(output_cfg.get("video_crf", 18)),
+        "-b:v", output_cfg.get("video_bitrate", "4000k"),
+        "-c:a", output_cfg.get("audio_codec", "aac"),
+        "-b:a", output_cfg.get("audio_bitrate", "192k"),
+        "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart",
+        "-shortest",
+        "-y",
+        output_file,
+    ]
+
+    logger.info("Running FFmpeg: %s", " ".join(cmd))
+
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+    )
+
+    if result.returncode != 0:
+        logger.error("FFmpeg stderr:\n%s", result.stderr)
+        raise RuntimeError(
+            f"FFmpeg failed (exit code {result.returncode}):\n{result.stderr}"
+        )
+
+    if not os.path.isfile(output_file):
+        raise RuntimeError(f"FFmpeg did not produce output file: {output_file}")
+
+    file_size_mb = os.path.getsize(output_file) / (1024 * 1024)
+    logger.info("Output: %s (%.1f MB)", output_file, file_size_mb)
+
+    return output_file
