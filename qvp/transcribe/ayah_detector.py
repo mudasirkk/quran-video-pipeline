@@ -1,0 +1,678 @@
+"""
+Stage 3a: Ayah Boundary Detection
+
+Fuzzy-matches Whisper transcription text against the PyQuran database
+(6,236 verses) to identify which ayahs are being recited and where
+their boundaries fall in time.
+
+Uses constraint propagation: once a surah is identified, subsequent
+matches are constrained to consecutive ayahs within that surah.
+Handles backward gap filling (missed ayahs) and forward consecutive
+matching (repeated phrases like in Surah Ar-Rahman).
+
+Input:  list of classified segment dicts from Stage 2a (recitation segments
+        with text and word-level timestamps)
+Output: list of ayah boundary dicts with {surah, ayah, start_ms, end_ms,
+        confidence, words, segment_ids}
+        Saved as ayah_boundaries.json
+"""
+
+import json
+import os
+from dataclasses import dataclass, field
+
+
+# ─── Constants ──────────────────────────────────────────────────────
+
+# Minimum similarity ratio (Levenshtein) to consider a match
+MIN_MATCH_RATIO = 0.45
+
+# Minimum similarity ratio for surah identification (initial detection)
+MIN_SURAH_ID_RATIO = 0.50
+
+# Number of top ayah candidates to consider when identifying surah
+SURAH_ID_TOP_N = 5
+
+# Confidence thresholds
+HIGH_CONFIDENCE = 0.80
+LOW_CONFIDENCE = 0.60
+
+# Maximum number of ayahs to skip when looking for next match
+MAX_AYAH_GAP = 5
+
+# Number of surahs in the Quran
+TOTAL_SURAHS = 114
+
+
+# ─── Data model ─────────────────────────────────────────────────────
+
+
+@dataclass
+class AyahBoundary:
+    """A detected ayah boundary with timing information."""
+
+    surah: int  # 1-based surah number
+    ayah: int  # 1-based ayah number
+    start_ms: int  # start timestamp in ms (absolute)
+    end_ms: int  # end timestamp in ms (absolute)
+    confidence: float  # match confidence 0.0–1.0
+    words: list[dict] = field(default_factory=list)  # word timings within this ayah
+    segment_ids: list[int] = field(default_factory=list)  # contributing segment IDs
+
+    def to_dict(self) -> dict:
+        return {
+            "surah": self.surah,
+            "ayah": self.ayah,
+            "start_ms": self.start_ms,
+            "end_ms": self.end_ms,
+            "confidence": round(self.confidence, 3),
+            "words": self.words,
+            "segment_ids": self.segment_ids,
+        }
+
+
+# ─── Arabic normalization ──────────────────────────────────────────
+
+
+def _normalize_arabic(text: str) -> str:
+    """Strip diacritics and normalize common Arabic character variations."""
+    import re
+
+    # Remove tatweel (kashida, U+0640)
+    text = text.replace("\u0640", "")
+    # Remove tashkeel (diacritical marks) and superscript alef
+    text = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", text)
+    # Normalize alef variations to plain alef
+    text = re.sub(r"[إأآٱ]", "ا", text)
+    # Normalize taa marbuta to haa
+    text = text.replace("ة", "ه")
+    # Normalize alef maqsura to yaa
+    text = text.replace("ى", "ي")
+    # Collapse whitespace
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+# ─── Quran database access ─────────────────────────────────────────
+
+
+def _get_surah_text(surah_num: int) -> list[str]:
+    """
+    Get all ayahs for a surah from PyQuran.
+
+    Args:
+        surah_num: 1-based surah number (1–114).
+
+    Returns:
+        List of ayah texts (0-indexed: index 0 = ayah 1).
+    """
+    import pyquran as pq
+
+    return pq.quran.get_sura(surah_num)
+
+
+def _get_ayah_text(surah_num: int, ayah_num: int) -> str:
+    """
+    Get a specific ayah text from PyQuran.
+
+    Args:
+        surah_num: 1-based surah number.
+        ayah_num: 1-based ayah number.
+
+    Returns:
+        The ayah text string.
+    """
+    import pyquran as pq
+
+    return pq.quran.get_verse(surah_num, ayah_num)
+
+
+def _get_verse_count(surah_num: int) -> int:
+    """Get the number of ayahs in a surah."""
+    return len(_get_surah_text(surah_num))
+
+
+def _get_surah_name(surah_num: int) -> str:
+    """Get the Arabic name of a surah."""
+    import pyquran as pq
+
+    return pq.quran.get_sura_name(surah_num)
+
+
+# ─── Fuzzy matching ────────────────────────────────────────────────
+
+
+def _similarity(text_a: str, text_b: str) -> float:
+    """
+    Compute normalized similarity between two Arabic texts.
+
+    Both texts are normalized before comparison. Uses Levenshtein
+    ratio (0.0 = completely different, 1.0 = identical).
+    """
+    import Levenshtein
+
+    norm_a = _normalize_arabic(text_a)
+    norm_b = _normalize_arabic(text_b)
+
+    if not norm_a or not norm_b:
+        return 0.0
+
+    return Levenshtein.ratio(norm_a, norm_b)
+
+
+def _partial_similarity(whisper_text: str, ayah_text: str) -> float:
+    """
+    Compute how well the whisper_text matches a portion or all of ayah_text.
+
+    Handles the case where Whisper text may be a subset of the ayah
+    (partial recitation within a segment) or the ayah may be short
+    and contained within a longer Whisper segment.
+
+    Returns:
+        Similarity score 0.0–1.0.
+    """
+    import Levenshtein
+
+    norm_w = _normalize_arabic(whisper_text)
+    norm_a = _normalize_arabic(ayah_text)
+
+    if not norm_w or not norm_a:
+        return 0.0
+
+    # Full comparison
+    full_ratio = Levenshtein.ratio(norm_w, norm_a)
+
+    # If the ayah is short, check if it's contained in the whisper text
+    if len(norm_a) <= len(norm_w):
+        # Sliding window: check if ayah text is a substring match
+        best_window = full_ratio
+        window_len = len(norm_a)
+        for i in range(len(norm_w) - window_len + 1):
+            window = norm_w[i : i + window_len]
+            r = Levenshtein.ratio(window, norm_a)
+            if r > best_window:
+                best_window = r
+        return best_window
+
+    return full_ratio
+
+
+def match_ayah(
+    whisper_text: str,
+    surah_num: int,
+    start_ayah: int = 1,
+    end_ayah: int | None = None,
+) -> tuple[int, float]:
+    """
+    Find the best matching ayah within a surah range.
+
+    Args:
+        whisper_text: Transcribed text from Whisper.
+        surah_num: Surah to search in.
+        start_ayah: First ayah to consider (1-based, inclusive).
+        end_ayah: Last ayah to consider (1-based, inclusive). None = all.
+
+    Returns:
+        (best_ayah_number, confidence) — 1-based ayah number and score.
+        Returns (0, 0.0) if no match found above threshold.
+    """
+    verse_count = _get_verse_count(surah_num)
+    if end_ayah is None:
+        end_ayah = verse_count
+    end_ayah = min(end_ayah, verse_count)
+
+    best_ayah = 0
+    best_score = 0.0
+
+    for ayah_num in range(start_ayah, end_ayah + 1):
+        ayah_text = _get_ayah_text(surah_num, ayah_num)
+        score = _partial_similarity(whisper_text, ayah_text)
+        if score > best_score:
+            best_score = score
+            best_ayah = ayah_num
+
+    return best_ayah, best_score
+
+
+# ─── Surah identification ──────────────────────────────────────────
+
+
+def identify_surah(
+    whisper_text: str,
+    candidate_surahs: list[int] | None = None,
+) -> list[tuple[int, int, float]]:
+    """
+    Identify which surah and ayah best matches the Whisper text.
+
+    Searches across candidate surahs (or all 114 if not specified)
+    and returns the top matches.
+
+    Args:
+        whisper_text: Transcribed text from one or more segments.
+        candidate_surahs: List of surah numbers to search. None = all.
+
+    Returns:
+        List of (surah, ayah, confidence) tuples, sorted by confidence desc.
+    """
+    if candidate_surahs is None:
+        candidate_surahs = list(range(1, TOTAL_SURAHS + 1))
+
+    results = []
+
+    for surah_num in candidate_surahs:
+        best_ayah, best_score = match_ayah(whisper_text, surah_num)
+        if best_score >= MIN_SURAH_ID_RATIO:
+            results.append((surah_num, best_ayah, best_score))
+
+    results.sort(key=lambda x: x[2], reverse=True)
+    return results[:SURAH_ID_TOP_N]
+
+
+# ─── Constraint propagation ────────────────────────────────────────
+
+
+def _extract_recitation_segments(classified: list[dict]) -> list[dict]:
+    """Filter to only recitation segments that should be kept."""
+    return [
+        seg
+        for seg in classified
+        if seg.get("type") == "recitation" and seg.get("keep", False)
+    ]
+
+
+def _get_segment_text(segment: dict) -> str:
+    """Extract text from a classified segment."""
+    return segment.get("text", "")
+
+
+def _get_segment_words(segment: dict) -> list[dict]:
+    """Extract word timing dicts from a classified segment."""
+    return segment.get("words", [])
+
+
+def _words_in_time_range(
+    words: list[dict], start_ms: int, end_ms: int
+) -> list[dict]:
+    """Filter words that fall within a time range."""
+    return [
+        w
+        for w in words
+        if w.get("start", 0) * 1000 >= start_ms - 50
+        and w.get("end", 0) * 1000 <= end_ms + 50
+    ]
+
+
+def detect_ayahs_in_segments(
+    recitation_segments: list[dict],
+    surah_num: int,
+    start_ayah: int = 1,
+) -> list[AyahBoundary]:
+    """
+    Detect ayah boundaries within recitation segments for a known surah.
+
+    Uses constraint propagation: processes segments sequentially,
+    matching each against consecutive ayahs. Once an ayah is matched,
+    the next segment is constrained to match the next ayah or a small
+    gap ahead.
+
+    Args:
+        recitation_segments: List of recitation segment dicts (with text, words).
+        surah_num: The surah being recited (1-based).
+        start_ayah: The first ayah to look for (1-based).
+
+    Returns:
+        List of AyahBoundary objects.
+    """
+    verse_count = _get_verse_count(surah_num)
+    boundaries = []
+    current_ayah = start_ayah
+
+    for seg in recitation_segments:
+        if current_ayah > verse_count:
+            break
+
+        seg_text = _get_segment_text(seg)
+        if not seg_text.strip():
+            continue
+
+        seg_words = _get_segment_words(seg)
+        seg_start = seg["start_ms"]
+        seg_end = seg["end_ms"]
+        seg_id = seg["id"]
+
+        # Try matching from current_ayah forward (allow small gaps)
+        search_end = min(current_ayah + MAX_AYAH_GAP, verse_count)
+        best_ayah, best_score = match_ayah(
+            seg_text, surah_num, current_ayah, search_end
+        )
+
+        if best_score < MIN_MATCH_RATIO:
+            # Try a broader search in case we skipped ahead
+            best_ayah, best_score = match_ayah(
+                seg_text, surah_num, current_ayah, verse_count
+            )
+
+        if best_score < MIN_MATCH_RATIO:
+            continue
+
+        # Check if this segment spans multiple ayahs
+        multi_ayah = _detect_multi_ayah_segment(
+            seg_text, surah_num, best_ayah, verse_count
+        )
+
+        if multi_ayah:
+            # Split segment into multiple ayah boundaries
+            word_boundaries = _split_segment_by_ayahs(
+                seg, multi_ayah, surah_num
+            )
+            boundaries.extend(word_boundaries)
+            current_ayah = multi_ayah[-1] + 1
+        else:
+            boundary = AyahBoundary(
+                surah=surah_num,
+                ayah=best_ayah,
+                start_ms=seg_start,
+                end_ms=seg_end,
+                confidence=best_score,
+                words=seg_words,
+                segment_ids=[seg_id],
+            )
+            boundaries.append(boundary)
+            current_ayah = best_ayah + 1
+
+    return boundaries
+
+
+def _detect_multi_ayah_segment(
+    seg_text: str,
+    surah_num: int,
+    first_ayah: int,
+    verse_count: int,
+) -> list[int]:
+    """
+    Detect if a segment contains multiple consecutive ayahs.
+
+    Concatenates consecutive ayahs and checks if the combined text
+    better matches the segment text than a single ayah.
+
+    Returns:
+        List of ayah numbers if multi-ayah detected, empty list otherwise.
+    """
+    first_text = _get_ayah_text(surah_num, first_ayah)
+    single_score = _partial_similarity(seg_text, first_text)
+
+    norm_seg = _normalize_arabic(seg_text)
+    norm_first = _normalize_arabic(first_text)
+
+    # Only check for multi-ayah if the segment is significantly longer
+    # than the first ayah text
+    if len(norm_seg) < len(norm_first) * 1.3:
+        return []
+
+    # Try concatenating consecutive ayahs
+    ayahs = [first_ayah]
+    combined_text = first_text
+
+    for next_ayah in range(first_ayah + 1, min(first_ayah + 10, verse_count + 1)):
+        next_text = _get_ayah_text(surah_num, next_ayah)
+        combined_text = combined_text + " " + next_text
+        combined_score = _partial_similarity(seg_text, combined_text)
+
+        if combined_score > single_score + 0.05:
+            ayahs.append(next_ayah)
+            single_score = combined_score
+        else:
+            break
+
+    return ayahs if len(ayahs) > 1 else []
+
+
+def _split_segment_by_ayahs(
+    segment: dict,
+    ayah_numbers: list[int],
+    surah_num: int,
+) -> list[AyahBoundary]:
+    """
+    Split a multi-ayah segment into individual ayah boundaries.
+
+    Uses word timings to estimate where each ayah boundary falls
+    within the segment, proportional to ayah text lengths.
+    """
+    seg_words = _get_segment_words(segment)
+    seg_start = segment["start_ms"]
+    seg_end = segment["end_ms"]
+    seg_id = segment["id"]
+    seg_text = _get_segment_text(segment)
+
+    # Get normalized length of each ayah to estimate proportions
+    ayah_lengths = []
+    for ayah_num in ayah_numbers:
+        ayah_text = _get_ayah_text(surah_num, ayah_num)
+        ayah_lengths.append(len(_normalize_arabic(ayah_text)))
+
+    total_len = sum(ayah_lengths)
+    if total_len == 0:
+        total_len = 1
+
+    # Calculate time proportions
+    seg_duration = seg_end - seg_start
+    boundaries = []
+    cursor_ms = seg_start
+
+    for i, ayah_num in enumerate(ayah_numbers):
+        proportion = ayah_lengths[i] / total_len
+        ayah_duration = int(seg_duration * proportion)
+
+        ayah_start = cursor_ms
+        if i == len(ayah_numbers) - 1:
+            ayah_end = seg_end  # Last ayah gets remaining time
+        else:
+            ayah_end = cursor_ms + ayah_duration
+
+        # Get words in this time range
+        ayah_words = _words_in_time_range(seg_words, ayah_start, ayah_end)
+
+        ayah_text = _get_ayah_text(surah_num, ayah_num)
+        confidence = _partial_similarity(seg_text, ayah_text)
+
+        boundaries.append(
+            AyahBoundary(
+                surah=surah_num,
+                ayah=ayah_num,
+                start_ms=ayah_start,
+                end_ms=ayah_end,
+                confidence=confidence,
+                words=ayah_words,
+                segment_ids=[seg_id],
+            )
+        )
+        cursor_ms = ayah_end
+
+    return boundaries
+
+
+# ─── Auto-detect surah from segments ───────────────────────────────
+
+
+def auto_detect_surah(
+    recitation_segments: list[dict],
+) -> list[tuple[int, int, float]]:
+    """
+    Auto-detect which surah is being recited from the recitation segments.
+
+    Concatenates the first few segments' text and searches all 114 surahs.
+
+    Args:
+        recitation_segments: Recitation segment dicts.
+
+    Returns:
+        Top surah matches as (surah, start_ayah, confidence) tuples.
+    """
+    # Use the first few non-Fatiha recitation segments for identification
+    texts = []
+    for seg in recitation_segments:
+        text = _get_segment_text(seg)
+        if text.strip():
+            texts.append(text)
+        if len(texts) >= 3:
+            break
+
+    if not texts:
+        return []
+
+    combined = " ".join(texts)
+    return identify_surah(combined)
+
+
+# ─── Manual surah configuration ────────────────────────────────────
+
+
+def _parse_manual_surahs(config: dict) -> list[dict]:
+    """
+    Parse the surahs_recited config for manual surah specification.
+
+    Config format:
+        surahs_recited:
+          rakat_1: { surah: 2, start_ayah: 1, end_ayah: 20 }
+          rakat_2: { surah: 2, start_ayah: 21, end_ayah: 40 }
+
+    Returns:
+        List of {surah, start_ayah, end_ayah} dicts.
+    """
+    surahs_recited = config.get("surahs_recited", {})
+    if not surahs_recited:
+        return []
+
+    result = []
+    for key in sorted(surahs_recited.keys()):
+        entry = surahs_recited[key]
+        result.append(
+            {
+                "surah": entry["surah"],
+                "start_ayah": entry.get("start_ayah", 1),
+                "end_ayah": entry.get("end_ayah", _get_verse_count(entry["surah"])),
+            }
+        )
+    return result
+
+
+# ─── Fatiha filtering ──────────────────────────────────────────────
+
+
+def _is_fatiha_segment(seg_text: str) -> bool:
+    """Check if a segment's text looks like Al-Fatiha."""
+    from qvp.transcribe.rakat_detector import is_fatiha
+
+    return is_fatiha(seg_text)
+
+
+def _filter_non_fatiha_recitations(
+    recitation_segments: list[dict],
+) -> list[dict]:
+    """
+    Filter out Al-Fatiha segments, keeping only surah recitation segments.
+
+    Al-Fatiha is recited in every rakat and is handled separately by the
+    rakat detector — we don't want to match it against surahs here.
+    """
+    return [
+        seg
+        for seg in recitation_segments
+        if not _is_fatiha_segment(_get_segment_text(seg))
+    ]
+
+
+# ─── Entry point ────────────────────────────────────────────────────
+
+
+def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
+    """
+    Main entry point for Stage 3a. Called by pipeline.py.
+
+    Detects ayah boundaries from classified segments by fuzzy-matching
+    against the PyQuran database. Supports both auto-detection and
+    manual surah specification.
+
+    Args:
+        config: Full pipeline config dict.
+        classified: List of classified segment dicts from Stage 2a.
+
+    Returns:
+        List of ayah boundary dicts.
+    """
+    print("  Detecting ayah boundaries...")
+
+    recitation_segments = _extract_recitation_segments(classified)
+    print(f"  → {len(recitation_segments)} recitation segments to process")
+
+    # Filter out Al-Fatiha segments
+    surah_segments = _filter_non_fatiha_recitations(recitation_segments)
+    print(f"  → {len(surah_segments)} non-Fatiha segments")
+
+    if not surah_segments:
+        print("  → No surah recitation segments found")
+        return []
+
+    # Determine detection mode
+    surah_detection = config.get("surah_detection", "auto")
+    all_boundaries = []
+
+    if surah_detection == "manual":
+        # Manual: use config-specified surah ranges
+        manual_surahs = _parse_manual_surahs(config)
+        print(f"  → Manual mode: {len(manual_surahs)} surah ranges specified")
+
+        for spec in manual_surahs:
+            surah_num = spec["surah"]
+            start_ayah = spec["start_ayah"]
+            print(f"    Matching surah {surah_num} starting at ayah {start_ayah}...")
+            boundaries = detect_ayahs_in_segments(
+                surah_segments, surah_num, start_ayah
+            )
+            all_boundaries.extend(boundaries)
+    else:
+        # Auto: identify surah from text content
+        print("  → Auto-detecting surahs...")
+        matches = auto_detect_surah(surah_segments)
+
+        if matches:
+            best_surah, best_ayah, best_conf = matches[0]
+            surah_name = _get_surah_name(best_surah)
+            print(
+                f"  → Best match: Surah {best_surah} ({surah_name}), "
+                f"ayah {best_ayah}, confidence {best_conf:.2f}"
+            )
+
+            boundaries = detect_ayahs_in_segments(
+                surah_segments, best_surah, best_ayah
+            )
+            all_boundaries.extend(boundaries)
+        else:
+            print("  → Could not auto-detect surah")
+
+    boundary_dicts = [b.to_dict() for b in all_boundaries]
+
+    # Summary
+    print(f"  → Detected {len(boundary_dicts)} ayah boundaries")
+    low_conf = sum(1 for b in all_boundaries if b.confidence < LOW_CONFIDENCE)
+    if low_conf:
+        print(f"  → {low_conf} boundaries with low confidence (< {LOW_CONFIDENCE})")
+
+    for b in all_boundaries:
+        duration_s = (b.end_ms - b.start_ms) / 1000
+        flag = " ⚠" if b.confidence < LOW_CONFIDENCE else ""
+        print(
+            f"    {b.surah}:{b.ayah} "
+            f"({b.start_ms}ms–{b.end_ms}ms, {duration_s:.1f}s) "
+            f"conf={b.confidence:.2f}{flag}"
+        )
+
+    # Save ayah_boundaries.json
+    output_dir = config.get("output", {}).get("directory", "output/")
+    os.makedirs(output_dir, exist_ok=True)
+    output_path = os.path.join(output_dir, "ayah_boundaries.json")
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(boundary_dicts, f, indent=2, ensure_ascii=False)
+    print(f"  → Saved: {output_path}")
+
+    return boundary_dicts
