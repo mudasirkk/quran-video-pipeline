@@ -1,0 +1,66 @@
+name: "Royal Purple"
+description: "Regal purple with silver text"
+
+colors:
+  background: "#0d051a"
+  background_gradient:
+    type: "radial"
+    center: "#180a28"
+    edge: "#0d051a"
+  pattern_overlay: true
+  pattern_opacity: 0.08
+
+  arabic_upcoming: "#605080"
+  arabic_active: "#d0d8e0"
+  arabic_passed: "#9088a8"
+
+  glow_color: "#a080d0"
+  glow_intensity: 0.4
+  underline_color: "#a080d0"
+  underline_passed_color: "#5a3a8a"
+
+  english_text: "#8070a0"
+  surah_badge: "#9060c0"
+  ayah_number: "#6a4a9a"
+  ornament: "#503080"
+
+  progress_bar_bg: "#180a28"
+  progress_bar_fill: ["#503080", "#a080d0"]
+
+  bismillah_card_bg: "#180a28"
+  bismillah_card_text: "#d0d8e0"
+  ameen_card_bg: "#180a28"
+  ameen_card_text: "#b0a0c8"
+  rakat_label_bg: "#0d051a"
+  rakat_label_text: "#9060c0"
+
+typography:
+  arabic_font: "Amiri-Regular.ttf"
+  arabic_bold_font: "Amiri-Bold.ttf"
+  arabic_size: 46
+  arabic_line_height: 2.0
+  english_font: "Inter-Light.ttf"
+  english_size: 17
+  english_line_height: 1.5
+
+layout:
+  show_translation: true
+  show_transliteration: false
+  show_surah_badge: true
+  show_ayah_number: true
+  show_ornaments: true
+  show_progress_bar: true
+  arabic_vertical_position: 0.38
+  english_vertical_position: 0.72
+  ornament_width: 300
+
+transitions:
+  between_ayahs: { type: "dissolve", duration_ms: 400 }
+  between_surahs: { type: "fade_to_black", duration_ms: 800, black_hold_ms: 300 }
+  between_rakats: { type: "fade_to_black", duration_ms: 1200, black_hold_ms: 500, show_label: true }
+
+animation:
+  underline_sweep_ms: 300
+  underline_easing: "ease-out"
+  underline_height_px: 3
+  glow_blur_radius: 8

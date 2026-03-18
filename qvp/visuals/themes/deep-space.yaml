@@ -1,0 +1,66 @@
+name: "Deep Space"
+description: "Futuristic calm with cyan accents"
+
+colors:
+  background: "#030810"
+  background_gradient:
+    type: "radial"
+    center: "#081018"
+    edge: "#030810"
+  pattern_overlay: true
+  pattern_opacity: 0.08
+
+  arabic_upcoming: "#3a5060"
+  arabic_active: "#80d0e0"
+  arabic_passed: "#5090a0"
+
+  glow_color: "#4080c0"
+  glow_intensity: 0.4
+  underline_color: "#4080c0"
+  underline_passed_color: "#204060"
+
+  english_text: "#4080a0"
+  surah_badge: "#3090b0"
+  ayah_number: "#206080"
+  ornament: "#184060"
+
+  progress_bar_bg: "#081018"
+  progress_bar_fill: ["#204060", "#4080c0"]
+
+  bismillah_card_bg: "#081018"
+  bismillah_card_text: "#80d0e0"
+  ameen_card_bg: "#081018"
+  ameen_card_text: "#60a8c0"
+  rakat_label_bg: "#030810"
+  rakat_label_text: "#3090b0"
+
+typography:
+  arabic_font: "Amiri-Regular.ttf"
+  arabic_bold_font: "Amiri-Bold.ttf"
+  arabic_size: 46
+  arabic_line_height: 2.0
+  english_font: "Inter-Light.ttf"
+  english_size: 17
+  english_line_height: 1.5
+
+layout:
+  show_translation: true
+  show_transliteration: false
+  show_surah_badge: true
+  show_ayah_number: true
+  show_ornaments: true
+  show_progress_bar: true
+  arabic_vertical_position: 0.38
+  english_vertical_position: 0.72
+  ornament_width: 300
+
+transitions:
+  between_ayahs: { type: "dissolve", duration_ms: 400 }
+  between_surahs: { type: "fade_to_black", duration_ms: 800, black_hold_ms: 300 }
+  between_rakats: { type: "fade_to_black", duration_ms: 1200, black_hold_ms: 500, show_label: true }
+
+animation:
+  underline_sweep_ms: 300
+  underline_easing: "ease-out"
+  underline_height_px: 3
+  glow_blur_radius: 8
