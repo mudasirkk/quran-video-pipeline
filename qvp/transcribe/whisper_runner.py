@@ -1,0 +1,396 @@
+"""
+Stage 2a: Audio Transcription & Segment Classification
+
+Loads each audio segment, runs faster-whisper with word-level timestamps,
+and classifies segments as recitation / takbeer / tashahhud / dua / silence / ameen.
+
+Output: list of classified segments with {id, start_ms, end_ms, type, text, keep, words}
+"""
+
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+
+from pydub import AudioSegment
+
+
+# ─── Known phrases for classification ────────────────────────────────
+
+TAKBEER_PHRASES = [
+    "الله أكبر",
+    "الله اكبر",
+    "اللهأكبر",
+    "لله أكبر",
+]
+
+TASHAHHUD_PHRASES = [
+    "التحيات لله",
+    "السلام عليك أيها النبي",
+    "السلام علينا",
+    "أشهد أن لا إله إلا الله",
+    "اشهد ان لا اله الا الله",
+    "أشهد أن محمدا",
+    "اشهد ان محمدا",
+    "اللهم صل على محمد",
+]
+
+AMEEN_PHRASES = [
+    "آمين",
+    "امين",
+    "أمين",
+]
+
+# Maximum duration (ms) for a segment to be classified as takbeer
+TAKBEER_MAX_DURATION_MS = 3000
+
+
+# ─── Data models ─────────────────────────────────────────────────────
+
+
+@dataclass
+class WordTiming:
+    """A single word with its timing from Whisper."""
+
+    word: str
+    start: float  # seconds (absolute, relative to full audio)
+    end: float  # seconds (absolute, relative to full audio)
+    probability: float
+
+    def to_dict(self) -> dict:
+        return {
+            "word": self.word,
+            "start": round(self.start, 3),
+            "end": round(self.end, 3),
+            "probability": round(self.probability, 3),
+        }
+
+
+@dataclass
+class ClassifiedSegment:
+    """A segment after transcription and classification."""
+
+    id: int
+    start_ms: int
+    end_ms: int
+    type: str  # "recitation", "takbeer", "tashahhud", "dua", "silence", "ameen"
+    duration_ms: int
+    text: str = ""
+    keep: bool = False
+    words: list[WordTiming] = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        d = {
+            "id": self.id,
+            "start_ms": self.start_ms,
+            "end_ms": self.end_ms,
+            "type": self.type,
+            "duration_ms": self.duration_ms,
+            "text": self.text,
+            "keep": self.keep,
+        }
+        if self.words:
+            d["words"] = [w.to_dict() for w in self.words]
+        return d
+
+
+# ─── Classification logic ────────────────────────────────────────────
+
+
+def _normalize_arabic(text: str) -> str:
+    """Strip diacritics and normalize common Arabic character variations."""
+    import re
+
+    # Remove tatweel (kashida, U+0640)
+    text = text.replace("\u0640", "")
+    # Remove tashkeel (diacritical marks) and superscript alef
+    text = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", text)
+    # Normalize alef variations to plain alef
+    text = re.sub(r"[إأآٱ]", "ا", text)
+    # Normalize taa marbuta to haa
+    text = text.replace("ة", "ه")
+    # Normalize alef maqsura to yaa
+    text = text.replace("ى", "ي")
+    # Collapse whitespace
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+
+def _text_contains_phrase(text: str, phrases: list[str]) -> bool:
+    """Check if normalized text contains any of the normalized phrases."""
+    norm_text = _normalize_arabic(text)
+    return any(_normalize_arabic(p) in norm_text for p in phrases)
+
+
+def classify_segment(
+    segment_dict: dict,
+    text: str,
+    words: list[WordTiming],
+) -> ClassifiedSegment:
+    """
+    Classify a transcribed audio segment based on its text content.
+
+    Args:
+        segment_dict: Original segment from Stage 1 (id, start_ms, end_ms, type, duration_ms).
+        text: Transcribed text from Whisper.
+        words: Word-level timestamps from Whisper.
+
+    Returns:
+        ClassifiedSegment with type and keep fields set.
+    """
+    seg_id = segment_dict["id"]
+    start_ms = segment_dict["start_ms"]
+    end_ms = segment_dict["end_ms"]
+    duration_ms = segment_dict["duration_ms"]
+    original_type = segment_dict["type"]
+
+    # Silence segments pass through unchanged
+    if original_type == "silence":
+        return ClassifiedSegment(
+            id=seg_id,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            type="silence",
+            duration_ms=duration_ms,
+            text="",
+            keep=False,
+        )
+
+    # Empty transcription — treat as silence
+    stripped = text.strip()
+    if not stripped:
+        return ClassifiedSegment(
+            id=seg_id,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            type="silence",
+            duration_ms=duration_ms,
+            text="",
+            keep=False,
+        )
+
+    # Check classification in priority order
+    seg_type = "recitation"
+    keep = True
+
+    if _text_contains_phrase(stripped, TAKBEER_PHRASES) and duration_ms <= TAKBEER_MAX_DURATION_MS:
+        seg_type = "takbeer"
+        keep = False
+    elif _text_contains_phrase(stripped, AMEEN_PHRASES) and duration_ms <= TAKBEER_MAX_DURATION_MS:
+        seg_type = "ameen"
+        keep = False
+    elif _text_contains_phrase(stripped, TASHAHHUD_PHRASES):
+        seg_type = "tashahhud"
+        keep = False
+    else:
+        # Default: recitation (Quran text matching happens in Stage 3)
+        seg_type = "recitation"
+        keep = True
+
+    return ClassifiedSegment(
+        id=seg_id,
+        start_ms=start_ms,
+        end_ms=end_ms,
+        type=seg_type,
+        duration_ms=duration_ms,
+        text=stripped,
+        keep=keep,
+        words=words,
+    )
+
+
+# ─── Whisper transcription ───────────────────────────────────────────
+
+
+def _load_model(config: dict):
+    """Load the faster-whisper model from config settings."""
+    from faster_whisper import WhisperModel
+
+    whisper_cfg = config.get("whisper", {})
+    model_name = whisper_cfg.get("model", "tarteel-ai/whisper-base-ar-quran")
+    device = whisper_cfg.get("device", "auto")
+    compute_type = whisper_cfg.get("compute_type", "int8")
+
+    # Auto-detect device
+    if device == "auto":
+        import torch
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    # CPU doesn't support float16
+    if device == "cpu" and compute_type == "float16":
+        compute_type = "int8"
+
+    print(f"  Loading Whisper model: {model_name} (device={device}, compute={compute_type})")
+    return WhisperModel(model_name, device=device, compute_type=compute_type)
+
+
+def transcribe_audio_segment(
+    model,
+    full_audio: AudioSegment,
+    segment_dict: dict,
+    language: str = "ar",
+) -> tuple[str, list[WordTiming]]:
+    """
+    Transcribe a single audio segment using faster-whisper.
+
+    Extracts the audio slice, writes it to a temp WAV, runs Whisper,
+    and returns the text and word-level timestamps.
+
+    Word timestamps are converted to absolute times (relative to the
+    full audio, not the segment slice).
+
+    Args:
+        model: Loaded WhisperModel instance.
+        full_audio: The complete audio file as an AudioSegment.
+        segment_dict: Segment with start_ms and end_ms.
+        language: Language code for Whisper.
+
+    Returns:
+        (text, words) — full text and list of WordTiming objects.
+    """
+    start_ms = segment_dict["start_ms"]
+    end_ms = segment_dict["end_ms"]
+
+    # Extract audio slice
+    audio_slice = full_audio[start_ms:end_ms]
+
+    # Write to temp WAV for faster-whisper
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        tmp_path = tmp.name
+    try:
+        audio_slice.export(tmp_path, format="wav")
+
+        # Transcribe with word timestamps
+        whisper_segments, _info = model.transcribe(
+            tmp_path,
+            language=language,
+            word_timestamps=True,
+        )
+
+        # Collect text and words from the generator
+        full_text_parts = []
+        words = []
+
+        for wseg in whisper_segments:
+            full_text_parts.append(wseg.text.strip())
+            if wseg.words:
+                for w in wseg.words:
+                    # Convert from segment-relative seconds to absolute seconds
+                    abs_start = w.start + (start_ms / 1000.0)
+                    abs_end = w.end + (start_ms / 1000.0)
+                    words.append(
+                        WordTiming(
+                            word=w.word.strip(),
+                            start=abs_start,
+                            end=abs_end,
+                            probability=w.probability,
+                        )
+                    )
+
+        full_text = " ".join(full_text_parts)
+        return full_text, words
+    finally:
+        os.unlink(tmp_path)
+
+
+# ─── Pure classification (no Whisper) ─────────────────────────────────
+
+
+def classify_segments(segments: list[dict], transcriptions: list[tuple[str, list[WordTiming]]]) -> list[ClassifiedSegment]:
+    """
+    Classify pre-transcribed segments. Pure function — no I/O.
+
+    Args:
+        segments: Stage 1 segment dicts.
+        transcriptions: Parallel list of (text, words) for each audio segment.
+            Silence segments should have ("", []).
+
+    Returns:
+        List of ClassifiedSegment objects with sequential IDs.
+    """
+    classified = []
+    tx_idx = 0
+
+    for seg in segments:
+        if seg["type"] == "silence":
+            text, words = "", []
+        else:
+            text, words = transcriptions[tx_idx]
+            tx_idx += 1
+
+        cs = classify_segment(seg, text, words)
+        classified.append(cs)
+
+    # Re-assign sequential IDs
+    for i, cs in enumerate(classified):
+        cs.id = i
+
+    return classified
+
+
+# ─── Entry point ──────────────────────────────────────────────────────
+
+
+def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
+    """
+    Main entry point for Stage 2a. Called by pipeline.py.
+
+    Loads Whisper model, transcribes each audio segment, classifies
+    segments, saves classified_segments.json, and returns the list.
+
+    Args:
+        config: Full pipeline config dict.
+        segments: Stage 1 output — list of segment dicts.
+
+    Returns:
+        List of classified segment dicts.
+    """
+    audio_path = config["input_audio"]
+    whisper_cfg = config.get("whisper", {})
+    language = whisper_cfg.get("language", "ar")
+
+    print(f"  Loading audio: {audio_path}")
+    full_audio = AudioSegment.from_file(audio_path)
+
+    # Load Whisper model
+    model = _load_model(config)
+
+    # Transcribe each audio segment
+    audio_segments = [s for s in segments if s["type"] == "audio"]
+    print(f"  Transcribing {len(audio_segments)} audio segments...")
+
+    transcriptions = []
+    for i, seg in enumerate(audio_segments):
+        duration_s = seg["duration_ms"] / 1000
+        print(f"    [{i + 1}/{len(audio_segments)}] Segment {seg['id']} ({duration_s:.1f}s)")
+        text, words = transcribe_audio_segment(model, full_audio, seg, language)
+        if text:
+            print(f"      → {text[:80]}{'...' if len(text) > 80 else ''}")
+        transcriptions.append((text, words))
+
+    # Classify all segments
+    classified = classify_segments(segments, transcriptions)
+    classified_dicts = [cs.to_dict() for cs in classified]
+
+    # Summary stats
+    type_counts = {}
+    for cs in classified:
+        type_counts[cs.type] = type_counts.get(cs.type, 0) + 1
+
+    summary_parts = [f"{count} {t}" for t, count in sorted(type_counts.items())]
+    print(f"  Classified {len(classified)} segments: {', '.join(summary_parts)}")
+
+    recitation_segs = [cs for cs in classified if cs.type == "recitation"]
+    total_recitation_s = sum(cs.duration_ms for cs in recitation_segs) / 1000
+    print(f"  Total recitation: {total_recitation_s:.1f}s across {len(recitation_segs)} segments")
+
+    # Save classified_segments.json
+    output_dir = config.get("output", {}).get("directory", "output/")
+    os.makedirs(output_dir, exist_ok=True)
+    output_path = os.path.join(output_dir, "classified_segments.json")
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(classified_dicts, f, indent=2, ensure_ascii=False)
+    print(f"  Saved: {output_path}")
+
+    return classified_dicts
