@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ayah Display — Approach Comparison</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@300;400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', sans-serif; background: #111; color: #fff; padding: 40px 20px; }
+
+  h1 { text-align: center; font-size: 28px; font-weight: 300; margin-bottom: 10px; color: #e0e0e0; }
+  .subtitle { text-align: center; font-size: 14px; color: #888; margin-bottom: 50px; }
+
+  .comparison { display: flex; gap: 40px; justify-content: center; flex-wrap: wrap; max-width: 1400px; margin: 0 auto; }
+
+  .approach { flex: 1; min-width: 500px; max-width: 640px; }
+  .approach-title { font-size: 18px; font-weight: 600; margin-bottom: 8px; text-align: center; }
+  .approach-desc { font-size: 13px; color: #999; text-align: center; margin-bottom: 20px; line-height: 1.5; }
+
+  /* ===== APPROACH A: Screenshot from QuranPlayer ===== */
+  .screenshot-frame {
+    width: 100%; aspect-ratio: 16/9;
+    background: linear-gradient(135deg, #2d1b4e 0%, #1a3a2a 50%, #3d2b1a 100%);
+    border-radius: 12px; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 30px; position: relative;
+    border: 1px solid #333;
+  }
+  .screenshot-frame .verse-indicator {
+    position: absolute; top: 0; left: 0; right: 0;
+    background: rgba(0,0,0,0.5); text-align: center;
+    font-size: 12px; padding: 6px; color: #aaa;
+  }
+  .screenshot-frame .arabic {
+    font-family: 'Amiri', serif; font-size: 36px; color: #fff;
+    direction: rtl; text-align: center; line-height: 1.8;
+    margin-bottom: 20px;
+  }
+  .screenshot-frame .english {
+    font-size: 20px; font-weight: 600; color: #fff;
+    text-align: center; line-height: 1.4; margin-bottom: 15px;
+  }
+  .screenshot-frame .transliteration {
+    font-size: 16px; color: #8ecfb0;
+    text-align: center; font-style: italic;
+  }
+  .screenshot-frame .qp-logo {
+    position: absolute; top: 12px; left: 14px;
+    font-size: 11px; color: #e0608a; font-weight: 600;
+  }
+  .screenshot-frame .nav-controls {
+    position: absolute; bottom: 0; left: 0; right: 0;
+    background: rgba(0,0,0,0.65); padding: 8px 16px;
+    display: flex; align-items: center; justify-content: center; gap: 30px;
+  }
+  .nav-controls span { font-size: 18px; color: #999; cursor: pointer; }
+
+  /* ===== APPROACH B: Custom Rendered ===== */
+  .custom-frame {
+    width: 100%; aspect-ratio: 16/9;
+    background: radial-gradient(ellipse at center, #0a1628 0%, #050d1a 100%);
+    border-radius: 12px; overflow: hidden;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 30px; position: relative;
+    border: 1px solid #1a3055;
+  }
+  .custom-frame::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+    background: url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23142744' fill-opacity='0.3'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+    opacity: 0.3;
+  }
+  .custom-frame .surah-badge {
+    position: absolute; top: 16px; left: 0; right: 0; text-align: center;
+    font-size: 11px; text-transform: uppercase; letter-spacing: 3px; color: #4a7db5;
+  }
+  .custom-frame .ayah-number {
+    position: absolute; top: 36px; left: 0; right: 0; text-align: center;
+    font-size: 12px; color: #5a5a7a;
+  }
+  .custom-frame .ornament-top, .custom-frame .ornament-bottom {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    width: 200px; height: 2px;
+    background: linear-gradient(90deg, transparent, #2a5080, transparent);
+  }
+  .custom-frame .ornament-top { top: 58px; }
+  .custom-frame .ornament-bottom { bottom: 60px; }
+  .custom-frame .arabic {
+    font-family: 'Amiri', serif; font-size: 40px; color: #e8d5a3;
+    direction: rtl; text-align: center; line-height: 1.9;
+    margin-bottom: 24px; position: relative; z-index: 1;
+    text-shadow: 0 0 40px rgba(232, 213, 163, 0.15);
+  }
+  .custom-frame .english {
+    font-size: 17px; font-weight: 300; color: #8899bb;
+    text-align: center; line-height: 1.5; position: relative; z-index: 1;
+    max-width: 80%;
+  }
+  .custom-frame .progress-bar {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 3px;
+    background: #111;
+  }
+  .custom-frame .progress-bar .fill {
+    width: 35%; height: 100%;
+    background: linear-gradient(90deg, #2a5080, #4a90d9);
+  }
+  .custom-frame .verse-count {
+    position: absolute; bottom: 12px; right: 16px;
+    font-size: 11px; color: #3a5a7a;
+  }
+
+  /* Pros/Cons */
+  .pros-cons { margin-top: 20px; font-size: 13px; line-height: 1.8; }
+  .pros-cons .label { font-weight: 600; margin-top: 10px; }
+  .pros-cons .pro { color: #6dce8a; }
+  .pros-cons .con { color: #e07070; }
+  .pros-cons ul { list-style: none; padding-left: 0; }
+  .pros-cons li::before { margin-right: 6px; }
+  .pros-cons .pro li::before { content: '✓'; color: #6dce8a; }
+  .pros-cons .con li::before { content: '✗'; color: #e07070; }
+
+  .recommendation {
+    margin-top: 50px; padding: 24px; border-radius: 12px;
+    background: linear-gradient(135deg, #0d1f12, #0f1a2d);
+    border: 1px solid #1a4030;
+    max-width: 800px; margin-left: auto; margin-right: auto;
+    text-align: center;
+  }
+  .recommendation h2 { font-size: 18px; color: #6dce8a; margin-bottom: 10px; }
+  .recommendation p { font-size: 14px; color: #aaa; line-height: 1.6; }
+</style>
+</head>
+<body>
+
+<h1>Ayah Display — Two Approaches</h1>
+<p class="subtitle">Comparing screenshot capture vs. custom-rendered visuals for your Taraweeh videos</p>
+
+<div class="comparison">
+
+  <!-- APPROACH A -->
+  <div class="approach">
+    <div class="approach-title">A: Screenshot from QuranPlayer.com</div>
+    <div class="approach-desc">Automate browser screenshots of each ayah slide using Playwright/Selenium</div>
+
+    <div class="screenshot-frame">
+      <div class="qp-logo">qp | Al-Baqara</div>
+      <div class="verse-indicator">Verse 2 of 286</div>
+      <div class="arabic">ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ</div>
+      <div class="english">This is the Book, there is no doubt in it, a guidance to the Godwary,</div>
+      <div class="transliteration">ḏālika l-kitābu lā rayba fīhi hudan li-l-muttaqīna</div>
+      <div class="nav-controls">
+        <span>◀</span> <span>▶</span> <span>■</span> <span>▶</span>
+      </div>
+    </div>
+
+    <div class="pros-cons">
+      <div class="label pro">Pros</div>
+      <ul class="pro">
+        <li>Already beautifully styled with backgrounds</li>
+        <li>Includes transliteration + translation</li>
+        <li>No font/layout work needed</li>
+        <li>Fastest to get a working prototype</li>
+      </ul>
+      <div class="label con">Cons</div>
+      <ul class="con">
+        <li>Dependent on quranplayer.com staying up</li>
+        <li>Browser UI elements visible (nav bar, controls)</li>
+        <li>Fixed styling — can't customize colors/fonts</li>
+        <li>Slower capture (browser automation per ayah)</li>
+        <li>Potential ToS issues with automated scraping</li>
+        <li>Portrait aspect ratio — needs cropping for video</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- APPROACH B -->
+  <div class="approach">
+    <div class="approach-title">B: Custom Rendered (API + Pillow/HTML)</div>
+    <div class="approach-desc">Fetch Arabic text from Al Quran Cloud API, render onto custom backgrounds</div>
+
+    <div class="custom-frame">
+      <div class="surah-badge">Surah Al-Baqarah</div>
+      <div class="ayah-number">Ayah 2</div>
+      <div class="ornament-top"></div>
+      <div class="arabic">ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ</div>
+      <div class="english">This is the Book, there is no doubt in it, a guidance to the Godwary.</div>
+      <div class="ornament-bottom"></div>
+      <div class="progress-bar"><div class="fill"></div></div>
+      <div class="verse-count">2 / 286</div>
+    </div>
+
+    <div class="pros-cons">
+      <div class="label pro">Pros</div>
+      <ul class="pro">
+        <li>Full control over styling, colors, fonts, layout</li>
+        <li>Native 16:9 aspect ratio for video</li>
+        <li>No external site dependency — works offline</li>
+        <li>Can add custom animations (fade transitions)</li>
+        <li>Batch generation is fast (no browser needed)</li>
+        <li>Can show/hide translation per preference</li>
+        <li>Progress bar shows position in surah</li>
+      </ul>
+      <div class="label con">Cons</div>
+      <ul class="con">
+        <li>Need to handle Arabic text rendering carefully (RTL, diacritics, ligatures)</li>
+        <li>Need a good Quran font (Amiri, KFGQPC, etc.)</li>
+        <li>More upfront development time</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+
+<div class="recommendation">
+  <h2>Recommendation: Approach B (Custom Rendered)</h2>
+  <p>
+    The custom approach gives you native 16:9 video frames, full creative control,
+    and no dependency on an external website. Arabic text rendering is a solved problem
+    with fonts like Amiri and the Al Quran Cloud API provides clean Uthmani text.
+    The upfront work pays off quickly — once the template is built, generating frames
+    for any surah is instant.
+  </p>
+</div>
+
+</body>
+</html>

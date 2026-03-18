@@ -1,0 +1,36 @@
+# Quran Video Pipeline (QVP) — Dependencies
+# Total cost: $0 — everything is free and open-source
+
+# === Speech Recognition (local, no API) ===
+faster-whisper>=1.0.0        # 4x faster Whisper inference via CTranslate2
+torch>=2.0                   # PyTorch backend (CPU or CUDA auto-detected)
+transformers                 # HuggingFace model loading
+
+# === Quran Data & Text Matching ===
+pyquran                      # 6,236 Quran verses with full diacritics
+python-Levenshtein           # Fast fuzzy string matching
+dtw-python                   # Dynamic time warping for word alignment
+requests                     # One-time API fetch for Quran text
+
+# === Audio Processing & Effects ===
+pydub                        # Audio I/O, splitting, format conversion
+pedalboard                   # Spotify's studio-quality audio effects
+noisereduce                  # Spectral gating noise removal
+pyloudnorm                   # EBU R128 loudness normalization
+soundfile                    # Audio file I/O (WAV, FLAC, etc.)
+numpy                        # Array operations
+
+# === Visual Frame Generation ===
+Pillow>=10.0                 # Image rendering
+arabic-reshaper              # Proper Arabic text shaping (ligatures)
+python-bidi                  # Bidirectional text support for RTL Arabic
+
+# === Review UI ===
+flask                        # Local web server for review checkpoints
+flask-socketio               # WebSocket for live theme preview
+
+# === Config ===
+pyyaml                       # YAML config parsing
+
+# === Testing ===
+pytest                       # Test runner

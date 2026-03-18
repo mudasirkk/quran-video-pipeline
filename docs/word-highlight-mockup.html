@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ayah Word-by-Word Glow Sweep — Live Mockup</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Inter:wght@300;400;600&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0a; color: #fff; font-family: 'Inter', sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 30px 20px; }
+
+  h1 { font-size: 22px; font-weight: 300; margin-bottom: 6px; color: #ccc; }
+  .subtitle { font-size: 13px; color: #666; margin-bottom: 30px; }
+
+  /* ===== VIDEO FRAME ===== */
+  .video-frame {
+    width: 960px; height: 540px;
+    background: radial-gradient(ellipse at center, #0a1628 0%, #050d1a 100%);
+    border-radius: 12px; overflow: hidden;
+    position: relative;
+    border: 1px solid #1a3055;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+  }
+
+  /* Subtle geometric pattern overlay */
+  .video-frame::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      radial-gradient(circle at 20% 50%, rgba(30, 60, 100, 0.08) 0%, transparent 50%),
+      radial-gradient(circle at 80% 20%, rgba(50, 30, 80, 0.06) 0%, transparent 50%);
+    pointer-events: none; z-index: 0;
+  }
+
+  .surah-badge {
+    position: absolute; top: 20px; left: 0; right: 0; text-align: center;
+    font-size: 11px; text-transform: uppercase; letter-spacing: 4px; color: #4a7db5;
+    z-index: 1;
+  }
+  .ayah-number {
+    position: absolute; top: 40px; left: 0; right: 0; text-align: center;
+    font-size: 12px; color: #3a5a7a; z-index: 1;
+  }
+
+  /* Ornamental dividers */
+  .ornament { position: absolute; left: 50%; transform: translateX(-50%); width: 300px; height: 1px; z-index: 1; }
+  .ornament-top { top: 62px; background: linear-gradient(90deg, transparent, #2a5080 30%, #4a80c0 50%, #2a5080 70%, transparent); }
+  .ornament-bottom { bottom: 130px; background: linear-gradient(90deg, transparent, #2a5080 30%, #4a80c0 50%, #2a5080 70%, transparent); }
+
+  /* ===== ARABIC TEXT WITH WORD-BY-WORD HIGHLIGHTING ===== */
+  .arabic-container {
+    position: absolute; top: 80px; left: 40px; right: 40px; bottom: 180px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 1;
+  }
+  .arabic-line {
+    direction: rtl; text-align: center;
+    font-family: 'Amiri', serif; font-size: 46px; line-height: 2.0;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px;
+  }
+  .word {
+    position: relative; display: inline-block;
+    color: #5a6a80; /* dim default */
+    transition: color 0.3s ease, text-shadow 0.3s ease, transform 0.3s ease;
+    cursor: default;
+  }
+  .word.active {
+    color: #e8d5a3; /* gold */
+    text-shadow: 0 0 20px rgba(232, 213, 163, 0.4), 0 0 40px rgba(232, 213, 163, 0.15);
+  }
+  .word.passed {
+    color: #8a9ab0; /* lighter than dim, shows it's been read */
+  }
+  /* Glow sweep underline */
+  .word::after {
+    content: '';
+    position: absolute; bottom: 2px; left: 0; right: 0; height: 3px;
+    background: linear-gradient(90deg, transparent, #e8d5a3, #f0c050, #e8d5a3, transparent);
+    border-radius: 2px;
+    transform: scaleX(0);
+    transform-origin: right; /* RTL: sweep from right */
+    transition: transform 0.4s ease;
+    box-shadow: 0 0 8px rgba(232, 213, 163, 0.6);
+  }
+  .word.active::after {
+    transform: scaleX(1);
+  }
+  .word.passed::after {
+    transform: scaleX(1);
+    background: linear-gradient(90deg, transparent, #4a6a8a, transparent);
+    box-shadow: none;
+    opacity: 0.4;
+  }
+
+  /* ===== ENGLISH TRANSLATION ===== */
+  .english-container {
+    position: absolute; bottom: 65px; left: 60px; right: 60px;
+    text-align: center; z-index: 1;
+  }
+  .english-text {
+    font-size: 17px; font-weight: 300; color: #5a7090;
+    line-height: 1.5; transition: opacity 0.5s ease;
+  }
+
+  /* ===== PROGRESS BAR ===== */
+  .progress-area {
+    position: absolute; bottom: 0; left: 0; right: 0; height: 40px;
+    background: rgba(0,0,0,0.3); z-index: 1;
+    display: flex; align-items: center; padding: 0 20px;
+  }
+  .progress-track {
+    flex: 1; height: 3px; background: #1a2a3a; border-radius: 2px; margin-right: 12px;
+  }
+  .progress-fill {
+    height: 100%; background: linear-gradient(90deg, #2a5080, #4a90d9);
+    border-radius: 2px; transition: width 0.5s ease;
+  }
+  .progress-label {
+    font-size: 11px; color: #4a6a8a; white-space: nowrap;
+  }
+
+  /* ===== TRANSITION OVERLAY ===== */
+  .transition-overlay {
+    position: absolute; inset: 0;
+    background: #050d1a;
+    opacity: 0; z-index: 2;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+  }
+  .transition-overlay.active { opacity: 1; }
+
+  /* ===== CONTROLS ===== */
+  .controls {
+    margin-top: 24px; display: flex; gap: 12px; align-items: center;
+  }
+  .btn {
+    padding: 10px 24px; border-radius: 8px; border: 1px solid #2a4060;
+    background: #0d1a2d; color: #8899bb; cursor: pointer;
+    font-size: 14px; font-family: 'Inter', sans-serif;
+    transition: all 0.2s;
+  }
+  .btn:hover { background: #1a2a40; color: #aabbdd; border-color: #3a5a80; }
+  .btn.primary { background: #1a3a5a; color: #e8d5a3; border-color: #2a5a8a; }
+  .btn.primary:hover { background: #2a4a6a; }
+
+  .speed-label { font-size: 12px; color: #556; margin-left: 16px; }
+
+  /* ===== MISTAKE INDICATOR ===== */
+  .mistake-banner {
+    position: absolute; top: 8px; right: 12px;
+    padding: 4px 12px; border-radius: 20px;
+    background: rgba(180, 80, 60, 0.15); border: 1px solid rgba(180, 80, 60, 0.3);
+    font-size: 10px; color: #b08060; z-index: 3;
+    opacity: 0; transition: opacity 0.3s;
+  }
+  .mistake-banner.show { opacity: 1; }
+
+  /* ===== INFO PANEL ===== */
+  .info {
+    margin-top: 30px; max-width: 800px;
+    font-size: 13px; color: #666; line-height: 1.8; text-align: center;
+  }
+  .info strong { color: #8899bb; }
+</style>
+</head>
+<body>
+
+<h1>Word-by-Word Glow Sweep Highlight</h1>
+<p class="subtitle">Live mockup — click Play to see the animation. Simulates recitation with mistake handling.</p>
+
+<div class="video-frame" id="frame">
+  <div class="surah-badge">Surah Al-Baqarah</div>
+  <div class="ayah-number">Ayah 2</div>
+  <div class="ornament ornament-top"></div>
+
+  <div class="arabic-container">
+    <div class="arabic-line" id="arabicLine">
+      <span class="word" data-idx="0">ذَٰلِكَ</span>
+      <span class="word" data-idx="1">ٱلْكِتَـٰبُ</span>
+      <span class="word" data-idx="2">لَا</span>
+      <span class="word" data-idx="3">رَيْبَ</span>
+      <span class="word" data-idx="4">فِيهِ</span>
+      <span class="word" data-idx="5">هُدًى</span>
+      <span class="word" data-idx="6">لِّلْمُتَّقِينَ</span>
+    </div>
+  </div>
+
+  <div class="ornament ornament-bottom"></div>
+
+  <div class="english-container">
+    <div class="english-text" id="englishText">
+      This is the Book, there is no doubt in it, a guidance to the Godwary.
+    </div>
+  </div>
+
+  <div class="progress-area">
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill" style="width: 0.7%"></div>
+    </div>
+    <div class="progress-label" id="progressLabel">2 / 286</div>
+  </div>
+
+  <div class="transition-overlay" id="transition"></div>
+  <div class="mistake-banner" id="mistakeBanner">⟳ Reciter repeated — visual holds position</div>
+</div>
+
+<div class="controls">
+  <button class="btn primary" id="playBtn" onclick="startDemo()">▶ Play Demo</button>
+  <button class="btn" onclick="startDemoWithMistake()">▶ Play with Mistake</button>
+  <button class="btn" onclick="resetDemo()">↺ Reset</button>
+  <span class="speed-label">Speed: ~600ms per word (adjustable in config)</span>
+</div>
+
+<div class="info">
+  <p>
+    <strong>How it works:</strong> Each word gets a timed glow sweep underline as the reciter speaks it.
+    Words start dim, turn gold with a glowing underline when active, then fade to a softer color once passed.
+  </p>
+  <p style="margin-top: 8px;">
+    <strong>Mistake handling:</strong> Click "Play with Mistake" to see what happens when the reciter stumbles
+    on word 4 and repeats it — the visual stays frozen on the current position and resumes once the reciter
+    continues forward. A subtle indicator shows that a repeat was detected.
+  </p>
+  <p style="margin-top: 8px;">
+    <strong>Transitions:</strong> When moving to the next ayah, a smooth fade dissolve transitions between frames.
+    Click "Play Demo" to see the transition to Ayah 3 after the last word.
+  </p>
+</div>
+
+<script>
+const words = document.querySelectorAll('.word');
+const progressFill = document.getElementById('progressFill');
+const transition = document.getElementById('transition');
+const mistakeBanner = document.getElementById('mistakeBanner');
+let timer = null;
+let currentWord = -1;
+
+function resetDemo() {
+  clearTimeout(timer);
+  currentWord = -1;
+  words.forEach(w => { w.className = 'word'; });
+  progressFill.style.width = '0.7%';
+  transition.classList.remove('active');
+  mistakeBanner.classList.remove('show');
+  document.getElementById('playBtn').textContent = '▶ Play Demo';
+}
+
+function highlightWord(idx) {
+  words.forEach((w, i) => {
+    w.classList.remove('active');
+    if (i < idx) w.classList.add('passed');
+  });
+  if (idx < words.length) {
+    words[idx].classList.add('active');
+    words[idx].classList.remove('passed');
+  }
+  // Update progress within ayah
+  const pct = 0.7 + (idx / words.length) * 0.35;
+  progressFill.style.width = pct + '%';
+}
+
+function startDemo() {
+  resetDemo();
+  document.getElementById('playBtn').textContent = '⏸ Playing...';
+  let i = 0;
+  function next() {
+    if (i < words.length) {
+      highlightWord(i);
+      i++;
+      timer = setTimeout(next, 600);
+    } else {
+      // All words done — trigger transition to next ayah
+      timer = setTimeout(() => {
+        transition.classList.add('active');
+        timer = setTimeout(() => {
+          // "Load" next ayah (simulated)
+          document.querySelector('.ayah-number').textContent = 'Ayah 3';
+          document.getElementById('arabicLine').innerHTML = `
+            <span class="word" data-idx="0">ٱلَّذِينَ</span>
+            <span class="word" data-idx="1">يُؤْمِنُونَ</span>
+            <span class="word" data-idx="2">بِٱلْغَيْبِ</span>
+            <span class="word" data-idx="3">وَيُقِيمُونَ</span>
+            <span class="word" data-idx="4">ٱلصَّلَوٰةَ</span>
+            <span class="word" data-idx="5">وَمِمَّا</span>
+            <span class="word" data-idx="6">رَزَقْنَـٰهُمْ</span>
+            <span class="word" data-idx="7">يُنفِقُونَ</span>
+          `;
+          document.getElementById('englishText').textContent =
+            'Who believe in the Unseen, maintain the prayer, and spend out of what We have provided for them.';
+          document.getElementById('progressLabel').textContent = '3 / 286';
+          progressFill.style.width = '1.05%';
+
+          timer = setTimeout(() => {
+            transition.classList.remove('active');
+            document.getElementById('playBtn').textContent = '▶ Play Demo';
+          }, 500);
+        }, 600);
+      }, 400);
+    }
+  }
+  next();
+}
+
+function startDemoWithMistake() {
+  resetDemo();
+  document.getElementById('playBtn').textContent = '⏸ Playing...';
+
+  // Simulate: words 0,1,2,3 normal, then reciter REPEATS word 3 (mistake),
+  // visual stays on word 3, then continues 4,5,6
+  const sequence = [
+    { idx: 0, delay: 600 },
+    { idx: 1, delay: 600 },
+    { idx: 2, delay: 600 },
+    { idx: 3, delay: 600 },
+    { idx: 3, delay: 800, mistake: true },   // REPEAT — mistake detected
+    { idx: 3, delay: 600, mistake: true },   // still repeating
+    { idx: 4, delay: 600, resume: true },    // reciter continues
+    { idx: 5, delay: 600 },
+    { idx: 6, delay: 600 },
+  ];
+
+  let step = 0;
+  function next() {
+    if (step < sequence.length) {
+      const s = sequence[step];
+      highlightWord(s.idx);
+      if (s.mistake) {
+        mistakeBanner.classList.add('show');
+      }
+      if (s.resume) {
+        mistakeBanner.classList.remove('show');
+      }
+      step++;
+      timer = setTimeout(next, s.delay);
+    } else {
+      mistakeBanner.classList.remove('show');
+      document.getElementById('playBtn').textContent = '▶ Play Demo';
+    }
+  }
+  next();
+}
+</script>
+
+</body>
+</html>

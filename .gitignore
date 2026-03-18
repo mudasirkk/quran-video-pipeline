@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.venv/
+venv/
+
+# Models (downloaded locally, not committed)
+models/*.bin
+models/*.pt
+models/*.onnx
+models/*.ct2/
+
+# Fonts (downloaded locally)
+fonts/*.ttf
+fonts/*.otf
+
+# Quran data cache
+qvp/quran/data/*.json
+qvp/quran/data/*.sqlite
+
+# Pipeline working files
+chunks/
+frames/
+output/
+*.mp4
+*.m4a
+*.wav
+*.mp3
+*.flac
+
+# Config (user-specific)
+config.yaml
+
+# Review server state
+.pipeline_state/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
