@@ -13,7 +13,7 @@
 #define MyAppName "Quran Video Pipeline"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "QVP"
-#define MyAppURL "https://github.com/mudasir/quran-video-pipeline"
+#define MyAppURL "https://github.com/mudasirkk/quran-video-pipeline"
 #define MyAppExeName "pythonw.exe"
 
 [Setup]
@@ -28,7 +28,7 @@ DefaultDirName={localappdata}\QVP
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
-OutputDir=build_output\dist
+OutputDir=..\build_output\dist
 OutputBaseFilename=QVP_Setup_v{#MyAppVersion}
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -46,17 +46,17 @@ ExtraDiskSpaceRequired=52428800
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checked
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 ; --- Python embeddable distribution ---
-Source: "build_output\staging\python\*"; DestDir: "{app}\python"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build_output\staging\python\*"; DestDir: "{app}\python"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; --- Application files ---
-Source: "build_output\staging\app\launcher\*"; DestDir: "{app}\app\launcher"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "build_output\staging\app\vendor\*"; DestDir: "{app}\app\vendor"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "build_output\staging\app\pipeline\*"; DestDir: "{app}\app\pipeline"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "build_output\staging\app\fonts\*"; DestDir: "{app}\app\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build_output\staging\app\launcher\*"; DestDir: "{app}\app\launcher"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build_output\staging\app\vendor\*"; DestDir: "{app}\app\vendor"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build_output\staging\app\pipeline\*"; DestDir: "{app}\app\pipeline"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build_output\staging\app\fonts\*"; DestDir: "{app}\app\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
 ; Create empty directories for runtime data
@@ -96,12 +96,11 @@ WelcomeLabel2=This will install [name/ver] on your computer.%n%nThe installer is
 // Check available disk space before installation
 function InitializeSetup(): Boolean;
 var
-  FreeMB: Cardinal;
+  FreeMB, TotalMB: Cardinal;
 begin
   Result := True;
   // Warn if less than 500 MB free (installer itself needs ~50 MB, first-run needs more)
-  FreeMB := GetSpaceOnDisk(ExpandConstant('{localappdata}'), False, True);
-  if FreeMB < 500 then begin
+  if GetSpaceOnDisk(ExpandConstant('{localappdata}'), True, FreeMB, TotalMB) and (FreeMB < 500) then begin
     if MsgBox(
       'Your disk has less than 500 MB free. ' +
       'The full installation (including AI models) needs approximately 2-3 GB.' + #13#10#13#10 +

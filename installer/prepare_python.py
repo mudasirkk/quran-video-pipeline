@@ -110,6 +110,10 @@ def _find_build_python() -> str:
         r"C:\Python312",
         r"C:\Program Files\Python312",
         r"C:\Program Files (x86)\Python312",
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Python", "Python314"),
+        r"C:\Python314",
+        r"C:\Program Files\Python314",
+        r"C:\Program Files (x86)\Python314",
     ]
 
     for candidate in candidates:

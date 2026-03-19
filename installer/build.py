@@ -53,8 +53,9 @@ VENDOR_PACKAGES_SCRIPT = os.path.join(SCRIPT_DIR, "vendor_packages.py")
 DOWNLOAD_FONTS_SCRIPT = os.path.join(SCRIPT_DIR, "download_fonts.py")
 
 # Inno Setup
-INNO_ISS = os.path.join(SCRIPT_DIR, "qvp_installer.iss")
+INNO_ISS = os.path.join(SCRIPT_DIR, "qvp_setup.iss")
 INNO_PATHS = [
+    r"C:\Users\mudas\AppData\Local\Programs\Inno Setup 6\ISCC.exe",
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     r"C:\Program Files\Inno Setup 6\ISCC.exe",
 ]
