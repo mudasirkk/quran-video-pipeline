@@ -38,7 +38,7 @@ os.environ["HF_HOME"] = str(INSTALL_DIR / "data" / "models")
 # ---------------------------------------------------------------------------
 # Vendor path -- CustomTkinter and other vendored packages live here
 # ---------------------------------------------------------------------------
-_vendor_dir = INSTALL_DIR / "vendor"
+_vendor_dir = INSTALL_DIR / "app" / "vendor"
 if _vendor_dir.is_dir() and str(_vendor_dir) not in sys.path:
     sys.path.insert(0, str(_vendor_dir))
 
