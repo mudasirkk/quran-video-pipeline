@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}QVP Review{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <header class="top-bar">
+        <div class="top-bar__logo">QVP</div>
+        <div class="top-bar__title">{% block header_title %}Review{% endblock %}</div>
+        <div class="top-bar__actions">{% block header_actions %}{% endblock %}</div>
+    </header>
+
+    <main class="main-content">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="bottom-bar">
+        <div class="bottom-bar__left">{% block footer_left %}{% endblock %}</div>
+        <div class="bottom-bar__right">
+            {% block footer_right %}
+            <button class="btn btn--primary" id="btn-submit">Approve &amp; Continue</button>
+            {% endblock %}
+        </div>
+    </footer>
+
+    <script>
+        // Global: checkpoint data passed from server
+        window.QVP = {
+            checkpointType: "{{ checkpoint_type | default('') }}",
+        };
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

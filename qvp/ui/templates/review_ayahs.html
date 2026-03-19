@@ -1,0 +1,85 @@
+{% extends "layout.html" %}
+
+{% block title %}QVP — Ayah Review (Checkpoint 2){% endblock %}
+{% block header_title %}Checkpoint 2: Ayah &amp; Word Alignment Review{% endblock %}
+
+{% block content %}
+<div class="review-panel">
+    <div class="review-panel__info">
+        <p>Review detected ayah boundaries and word-level alignment. Mistakes detected by the tracker are highlighted. Adjust timing or remove false-positive mistakes before continuing.</p>
+    </div>
+
+    <div class="ayah-list" id="ayah-list">
+        {% if timeline %}
+        {% for ayah_data in timeline %}
+        {% set ayah_idx = loop.index0 %}
+        <div class="ayah-card" data-idx="{{ ayah_idx }}">
+            <div class="ayah-card__header">
+                <h3 class="ayah-card__ref">{{ ayah_data.ayah }}</h3>
+                {% if ayah_data.has_mistakes %}
+                <span class="badge badge--warning">{{ ayah_data.mistakes | length }} mistake(s)</span>
+                {% else %}
+                <span class="badge badge--ok">Clean</span>
+                {% endif %}
+            </div>
+
+            <!-- Word timeline -->
+            <div class="word-timeline" dir="rtl">
+                {% for w in ayah_data.words %}
+                <span class="word-chip word-chip--{{ w.status }}"
+                      data-ayah="{{ ayah_idx }}"
+                      data-word="{{ loop.index0 }}"
+                      title="{{ w.text }} ({{ w.start_ms }}ms–{{ w.end_ms }}ms) [{{ w.status }}]">
+                    {{ w.text }}
+                </span>
+                {% endfor %}
+            </div>
+
+            <!-- Timing bar visualization -->
+            <div class="timing-bar">
+                {% set first_ms = ayah_data.words[0].start_ms if ayah_data.words else 0 %}
+                {% set last_ms = ayah_data.words[-1].end_ms if ayah_data.words else 1 %}
+                {% set span = last_ms - first_ms if last_ms > first_ms else 1 %}
+                {% for w in ayah_data.words %}
+                {% set left_pct = ((w.start_ms - first_ms) / span * 100) %}
+                {% set width_pct = ((w.end_ms - w.start_ms) / span * 100) %}
+                <div class="timing-bar__word timing-bar__word--{{ w.status }}"
+                     style="left: {{ "%.2f" | format(left_pct) }}%; width: {{ "%.2f" | format(width_pct) }}%;"
+                     title="{{ w.text }}: {{ w.start_ms }}ms–{{ w.end_ms }}ms">
+                </div>
+                {% endfor %}
+            </div>
+
+            <!-- Mistakes -->
+            {% if ayah_data.mistakes %}
+            <div class="mistakes-list">
+                {% for m in ayah_data.mistakes %}
+                <div class="mistake-item" data-ayah="{{ ayah_idx }}" data-mistake="{{ loop.index0 }}">
+                    <span class="mistake-type mistake-type--{{ m.type }}">{{ m.type }}</span>
+                    <span class="mistake-word" dir="rtl">{{ m.word }}</span>
+                    <span class="mistake-time">@ {{ m.at_ms }}ms ({{ m.duration_ms }}ms)</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% else %}
+        <p class="empty-state">No ayah data available.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block footer_left %}
+{% if timeline %}
+<span>{{ timeline | length }} ayah(s) detected</span>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+    window.QVP.timeline = {{ timeline | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/review.js') }}"></script>
+{% endblock %}

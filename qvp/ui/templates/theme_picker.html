@@ -1,0 +1,151 @@
+{% extends "layout.html" %}
+
+{% block title %}QVP — Theme Selection{% endblock %}
+{% block header_title %}Theme Selection &amp; Customization{% endblock %}
+
+{% block content %}
+<div class="theme-layout">
+    <!-- Left panel: preset grid + customization -->
+    <div class="theme-panel">
+        <h3>Preset Themes</h3>
+        <div class="theme-grid" id="theme-grid">
+            {% for t in themes %}
+            <div class="theme-card {% if t._filename == current_theme_name %}theme-card--active{% endif %}"
+                 data-theme="{{ t._filename }}">
+                <div class="theme-card__swatch"
+                     style="background: {{ t.colors.background | default('#050d1a') }};">
+                    <span class="theme-card__sample" style="color: {{ t.colors.arabic_active | default('#e8d5a3') }};">
+                        بِسْمِ ٱللَّهِ
+                    </span>
+                </div>
+                <div class="theme-card__name">{{ t.name | default(t._filename) }}</div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <hr class="divider">
+
+        <h3>Customize Colors</h3>
+        <div class="color-controls" id="color-controls">
+            <div class="color-row">
+                <label>Background</label>
+                <input type="color" data-key="colors.background" value="{{ current_theme.colors.background | default('#050d1a') }}">
+            </div>
+            <div class="color-row">
+                <label>Arabic (active)</label>
+                <input type="color" data-key="colors.arabic_active" value="{{ current_theme.colors.arabic_active | default('#e8d5a3') }}">
+            </div>
+            <div class="color-row">
+                <label>Arabic (upcoming)</label>
+                <input type="color" data-key="colors.arabic_upcoming" value="{{ current_theme.colors.arabic_upcoming | default('#5a6a80') }}">
+            </div>
+            <div class="color-row">
+                <label>Arabic (passed)</label>
+                <input type="color" data-key="colors.arabic_passed" value="{{ current_theme.colors.arabic_passed | default('#8a9ab0') }}">
+            </div>
+            <div class="color-row">
+                <label>Glow color</label>
+                <input type="color" data-key="colors.glow_color" value="{{ current_theme.colors.glow_color | default('#e8d5a3') }}">
+            </div>
+            <div class="color-row">
+                <label>Underline</label>
+                <input type="color" data-key="colors.underline_color" value="{{ current_theme.colors.underline_color | default('#e8d5a3') }}">
+            </div>
+            <div class="color-row">
+                <label>English text</label>
+                <input type="color" data-key="colors.english_text" value="{{ current_theme.colors.english_text | default('#5a7090') }}">
+            </div>
+            <div class="color-row">
+                <label>Ornament</label>
+                <input type="color" data-key="colors.ornament" value="{{ current_theme.colors.ornament | default('#2a5080') }}">
+            </div>
+            <div class="color-row">
+                <label>Progress bar</label>
+                <input type="color" data-key="colors.progress_bar_bg" value="{{ current_theme.colors.progress_bar_bg | default('#1a2a3a') }}">
+            </div>
+        </div>
+
+        <h3>Typography</h3>
+        <div class="typo-controls">
+            <div class="control-row">
+                <label>Arabic size</label>
+                <input type="range" id="arabic-size" min="28" max="72" step="2"
+                       value="{{ current_theme.typography.arabic_size | default(46) }}">
+                <span class="range-val" id="arabic-size-val">{{ current_theme.typography.arabic_size | default(46) }}px</span>
+            </div>
+            <div class="control-row">
+                <label>English size</label>
+                <input type="range" id="english-size" min="10" max="28" step="1"
+                       value="{{ current_theme.typography.english_size | default(17) }}">
+                <span class="range-val" id="english-size-val">{{ current_theme.typography.english_size | default(17) }}px</span>
+            </div>
+        </div>
+
+        <h3>Layout</h3>
+        <div class="layout-controls">
+            <label class="toggle-row">
+                <input type="checkbox" id="show-translation"
+                       {% if current_theme.layout.show_translation | default(true) %}checked{% endif %}>
+                Show translation
+            </label>
+            <label class="toggle-row">
+                <input type="checkbox" id="show-ornaments"
+                       {% if current_theme.layout.show_ornaments | default(true) %}checked{% endif %}>
+                Show ornaments
+            </label>
+            <label class="toggle-row">
+                <input type="checkbox" id="show-progress-bar"
+                       {% if current_theme.layout.show_progress_bar | default(true) %}checked{% endif %}>
+                Show progress bar
+            </label>
+            <label class="toggle-row">
+                <input type="checkbox" id="show-surah-badge"
+                       {% if current_theme.layout.show_surah_badge | default(true) %}checked{% endif %}>
+                Show surah badge
+            </label>
+        </div>
+
+        <h3>Transitions</h3>
+        <div class="transition-controls">
+            <div class="control-row">
+                <label>Between ayahs</label>
+                <select id="trans-ayah-type">
+                    <option value="dissolve" {% if current_theme.transitions.between_ayahs.type | default('dissolve') == 'dissolve' %}selected{% endif %}>Dissolve</option>
+                    <option value="fade_to_black" {% if current_theme.transitions.between_ayahs.type | default('dissolve') == 'fade_to_black' %}selected{% endif %}>Fade to Black</option>
+                </select>
+                <input type="number" id="trans-ayah-ms" min="100" max="2000" step="50"
+                       value="{{ current_theme.transitions.between_ayahs.duration_ms | default(400) }}">
+                <span>ms</span>
+            </div>
+        </div>
+
+        <div class="theme-actions">
+            <button class="btn btn--sm" id="btn-save-theme">Save as Custom Theme</button>
+            <button class="btn btn--sm" id="btn-reset">Reset to Preset</button>
+        </div>
+    </div>
+
+    <!-- Right panel: live preview -->
+    <div class="preview-panel">
+        <h3>Preview</h3>
+        <div class="preview-frame" id="preview-frame">
+            <div class="preview-loading" id="preview-loading">Generating preview...</div>
+            <img id="preview-img" alt="Theme preview" style="display: none;">
+        </div>
+        <button class="btn btn--sm" id="btn-refresh-preview">Refresh Preview</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block footer_right %}
+<button class="btn btn--primary" id="btn-submit">Use This Theme &amp; Continue</button>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    window.QVP.themes = {{ themes | tojson }};
+    window.QVP.currentThemeName = {{ current_theme_name | tojson }};
+    window.QVP.currentTheme = {{ current_theme | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/theme-picker.js') }}"></script>
+{% endblock %}

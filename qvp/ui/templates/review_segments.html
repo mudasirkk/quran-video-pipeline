@@ -1,0 +1,97 @@
+{% extends "layout.html" %}
+
+{% block title %}QVP — Segment Review (Checkpoint 1){% endblock %}
+{% block header_title %}Checkpoint 1: Segment Review{% endblock %}
+
+{% block content %}
+<div class="review-panel">
+    <div class="review-panel__info">
+        <p>Review the classified segments below. Toggle <strong>Keep</strong> to include a segment in the final video, or leave it unchecked to discard.</p>
+        <div class="stats" id="stats"></div>
+    </div>
+
+    <!-- Rakat boundaries -->
+    {% if rakat_boundaries %}
+    <div class="rakat-bar">
+        <h3>Rakat Boundaries</h3>
+        <div class="rakat-bar__items">
+            {% for rb in rakat_boundaries %}
+            <div class="rakat-badge">
+                Rakat {{ rb.rakat }}
+                <span class="rakat-badge__time">{{ "%.1f" | format(rb.start_ms / 1000) }}s – {{ "%.1f" | format(rb.end_ms / 1000) }}s</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Segment table -->
+    <div class="segment-table-wrap">
+        <table class="segment-table" id="segment-table">
+            <thead>
+                <tr>
+                    <th class="col-id">#</th>
+                    <th class="col-type">Type</th>
+                    <th class="col-time">Start</th>
+                    <th class="col-time">End</th>
+                    <th class="col-dur">Duration</th>
+                    <th class="col-text">Text</th>
+                    <th class="col-keep">Keep</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for seg in segments %}
+                <tr class="seg-row seg-row--{{ seg.type }}" data-idx="{{ loop.index0 }}">
+                    <td class="col-id">{{ seg.id }}</td>
+                    <td class="col-type">
+                        <select class="type-select" data-idx="{{ loop.index0 }}">
+                            {% for t in ['recitation', 'takbeer', 'tashahhud', 'dua', 'ameen', 'silence'] %}
+                            <option value="{{ t }}" {% if t == seg.type %}selected{% endif %}>{{ t }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
+                    <td class="col-time">{{ "%.1f" | format(seg.start_ms / 1000) }}s</td>
+                    <td class="col-time">{{ "%.1f" | format(seg.end_ms / 1000) }}s</td>
+                    <td class="col-dur">{{ "%.1f" | format(seg.duration_ms / 1000) }}s</td>
+                    <td class="col-text" dir="rtl">{{ seg.text[:80] }}{% if seg.text|length > 80 %}…{% endif %}</td>
+                    <td class="col-keep">
+                        <input type="checkbox" class="keep-toggle" data-idx="{{ loop.index0 }}"
+                               {% if seg.keep %}checked{% endif %}>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Filter bar -->
+<div class="filter-bar">
+    <label>Filter:
+        <select id="type-filter">
+            <option value="all">All</option>
+            <option value="recitation">Recitation</option>
+            <option value="takbeer">Takbeer</option>
+            <option value="tashahhud">Tashahhud</option>
+            <option value="dua">Dua</option>
+            <option value="ameen">Ameen</option>
+            <option value="silence">Silence</option>
+        </select>
+    </label>
+    <button class="btn btn--sm" id="btn-keep-all">Keep All Recitation</button>
+    <button class="btn btn--sm" id="btn-unkeep-silence">Unkeep All Silence</button>
+</div>
+{% endblock %}
+
+{% block footer_left %}
+<span id="kept-count">0</span> segments kept
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Embed segment data for JS
+    window.QVP.segments = {{ segments | tojson }};
+    window.QVP.rakatBoundaries = {{ rakat_boundaries | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/review.js') }}"></script>
+{% endblock %}
