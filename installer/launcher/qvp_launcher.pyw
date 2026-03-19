@@ -36,6 +36,13 @@ os.environ["QVP_FONTS_DIR"] = str(INSTALL_DIR / "app" / "fonts")
 os.environ["HF_HOME"] = str(INSTALL_DIR / "data" / "models")
 
 # ---------------------------------------------------------------------------
+# DLL search path -- _tkinter.pyd needs tcl86t.dll / tk86t.dll from python/
+# ---------------------------------------------------------------------------
+_python_dir = INSTALL_DIR / "python"
+if _python_dir.is_dir():
+    os.add_dll_directory(str(_python_dir))
+
+# ---------------------------------------------------------------------------
 # Vendor path -- CustomTkinter and other vendored packages live here
 # ---------------------------------------------------------------------------
 _vendor_dir = INSTALL_DIR / "app" / "vendor"
