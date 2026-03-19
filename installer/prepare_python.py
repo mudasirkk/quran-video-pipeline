@@ -30,7 +30,7 @@ EMBED_URL = (
     f"https://www.python.org/ftp/python/{PYTHON_VERSION}/"
     f"python-{PYTHON_VERSION}-embed-amd64.zip"
 )
-GET_PIP_URL = "https://bootstrap.pypa.org/get-pip.py"
+GET_PIP_URL = "https://bootstrap.pypa.io/get-pip.py"
 
 PTH_CONTENT = """\
 python312.zip
