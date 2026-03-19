@@ -1,0 +1,35 @@
+# QVP Runtime Dependencies
+# torch is installed separately by the setup wizard (CPU/GPU choice)
+# transformers is excluded (faster-whisper uses CTranslate2 directly)
+# pytest is excluded (not needed at runtime)
+
+# === Speech Recognition (local, no API) ===
+faster-whisper>=1.0.0
+
+# === Quran Data & Text Matching ===
+pyquran
+python-Levenshtein
+dtw-python
+requests
+
+# === Audio Processing & Effects ===
+pydub
+audioop-lts
+ffmpeg-downloader
+pedalboard
+noisereduce
+pyloudnorm
+soundfile
+numpy
+
+# === Visual Frame Generation ===
+Pillow>=10.0
+arabic-reshaper
+python-bidi
+
+# === Review UI ===
+flask
+flask-socketio
+
+# === Config ===
+pyyaml

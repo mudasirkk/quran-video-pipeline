@@ -83,10 +83,13 @@ def _find_font_path(font_name: str) -> str | None:
 
     Checks: fonts/ dir, system fonts, current directory.
     """
-    search_dirs = [
+    search_dirs = []
+    if os.environ.get("QVP_FONTS_DIR"):
+        search_dirs.append(os.environ["QVP_FONTS_DIR"])
+    search_dirs.extend([
         os.path.join(os.getcwd(), "fonts"),
         os.path.join(os.path.dirname(__file__), "..", "..", "fonts"),
-    ]
+    ])
 
     # Add system font directories
     if os.name == "nt":

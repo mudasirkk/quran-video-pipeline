@@ -24,7 +24,10 @@ import os
 logger = logging.getLogger(__name__)
 
 # Cache lives next to this file, in data/
-_DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
+_DATA_DIR = os.environ.get(
+    "QVP_QURAN_DATA_DIR",
+    os.path.join(os.path.dirname(__file__), "data")
+)
 
 
 def get_cache_dir() -> str:
