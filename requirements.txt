@@ -14,7 +14,7 @@ requests                     # One-time API fetch for Quran text
 
 # === Audio Processing & Effects ===
 pydub                        # Audio I/O, splitting, format conversion
-audioop-lts                  # audioop backport for Python 3.13+ (pydub dependency)
+audioop-lts; python_version >= "3.13"  # audioop backport for Python 3.13+ (pydub dependency)
 ffmpeg-downloader            # Auto-download ffmpeg binary (required by pydub for mp3/m4a/mp4)
 pedalboard                   # Spotify's studio-quality audio effects
 noisereduce                  # Spectral gating noise removal

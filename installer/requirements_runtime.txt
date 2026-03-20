@@ -14,7 +14,7 @@ requests
 
 # === Audio Processing & Effects ===
 pydub
-audioop-lts
+audioop-lts; python_version >= "3.13"
 ffmpeg-downloader
 pedalboard
 noisereduce

@@ -343,6 +343,8 @@ class PipRunner:
             logger.error("pip exited with code %d:\n%s", process.returncode, error_text)
             if log_callback:
                 log_callback(f"pip failed (exit code {process.returncode})")
+                for err_line in stderr_lines:
+                    log_callback(err_line)
             return False
 
         logger.info("pip install completed successfully.")
