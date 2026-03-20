@@ -677,8 +677,9 @@ class _InstallScreen(customtkinter.CTkFrame):
 
         env = os.environ.copy()
         env["HF_HOME"] = str(models_dir)
+        env["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
-        # Use a small script that imports faster_whisper and triggers download
+        # Use a small script that imports faster_whisper and triggers download + conversion
         script = (
             "from faster_whisper import WhisperModel; "
             f"m = WhisperModel('{_DEFAULT_WHISPER_MODEL}'); "
