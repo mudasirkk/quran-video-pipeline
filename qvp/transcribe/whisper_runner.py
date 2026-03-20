@@ -204,6 +204,9 @@ def classify_segment(
 
 def _load_model(config: dict):
     """Load the faster-whisper model from config settings."""
+    import os
+    from pathlib import Path
+
     from faster_whisper import WhisperModel
 
     whisper_cfg = config.get("whisper", {})
@@ -220,6 +223,13 @@ def _load_model(config: dict):
     # CPU doesn't support float16
     if device == "cpu" and compute_type == "float16":
         compute_type = "int8"
+
+    # Check for pre-converted CTranslate2 model from the setup wizard
+    hf_home = os.environ.get("HF_HOME", "")
+    if hf_home:
+        ct2_path = Path(hf_home) / "ct2" / model_name.replace("/", "--")
+        if (ct2_path / "model.bin").exists():
+            model_name = str(ct2_path)
 
     print(f"  Loading Whisper model: {model_name} (device={device}, compute={compute_type})")
     return WhisperModel(model_name, device=device, compute_type=compute_type)

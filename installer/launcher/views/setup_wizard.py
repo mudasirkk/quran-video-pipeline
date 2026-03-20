@@ -675,15 +675,42 @@ class _InstallScreen(customtkinter.CTkFrame):
         models_dir = install_dir / "data" / "models"
         models_dir.mkdir(parents=True, exist_ok=True)
 
+        # Convert HuggingFace model to CTranslate2 format that faster_whisper can load
+        ct2_dir = models_dir / "ct2" / _DEFAULT_WHISPER_MODEL.replace("/", "--")
+
         env = os.environ.copy()
         env["HF_HOME"] = str(models_dir)
         env["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 
-        # Use a small script that imports faster_whisper and triggers download + conversion
+        # Script that downloads, converts to CT2, and verifies the model
         script = (
-            "from faster_whisper import WhisperModel; "
-            f"m = WhisperModel('{_DEFAULT_WHISPER_MODEL}'); "
-            "print('Whisper model downloaded successfully.')"
+            "import os, sys, shutil\n"
+            "from pathlib import Path\n"
+            f"model_id = '{_DEFAULT_WHISPER_MODEL}'\n"
+            f"ct2_dir = Path(r'{ct2_dir}')\n"
+            "ct2_dir.mkdir(parents=True, exist_ok=True)\n"
+            "\n"
+            "if (ct2_dir / 'model.bin').exists():\n"
+            "    print('Model already converted, verifying...')\n"
+            "else:\n"
+            "    print('Downloading and converting model to CTranslate2 format...')\n"
+            "    import ctranslate2\n"
+            "    converter = ctranslate2.converters.TransformersConverter(model_id)\n"
+            "    converter.convert(str(ct2_dir), quantization='int8')\n"
+            "    print('Conversion complete.')\n"
+            "    # Copy tokenizer files from HF cache to CT2 dir\n"
+            "    from huggingface_hub import hf_hub_download\n"
+            "    for fname in ['tokenizer.json', 'preprocessor_config.json', 'vocabulary.json', 'vocabulary.txt']:\n"
+            "        try:\n"
+            "            src = hf_hub_download(model_id, fname)\n"
+            "            shutil.copy2(src, ct2_dir / fname)\n"
+            "            print(f'  Copied {fname}')\n"
+            "        except Exception:\n"
+            "            pass\n"
+            "\n"
+            "from faster_whisper import WhisperModel\n"
+            "m = WhisperModel(str(ct2_dir))\n"
+            "print('Whisper model downloaded and verified successfully.')\n"
         )
 
         try:
