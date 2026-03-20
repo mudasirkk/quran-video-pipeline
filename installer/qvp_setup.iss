@@ -57,6 +57,7 @@ Source: "..\build_output\staging\app\launcher\*"; DestDir: "{app}\app\launcher";
 Source: "..\build_output\staging\app\vendor\*"; DestDir: "{app}\app\vendor"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build_output\staging\app\pipeline\*"; DestDir: "{app}\app\pipeline"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build_output\staging\app\fonts\*"; DestDir: "{app}\app\fonts"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build_output\staging\app\requirements_runtime.txt"; DestDir: "{app}\app"; Flags: ignoreversion
 
 [Dirs]
 ; Create empty directories for runtime data

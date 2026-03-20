@@ -288,6 +288,7 @@ def _try_load_template() -> Dict[str, Any]:
     if install_dir:
         search_paths.append(Path(install_dir) / "config.example.yaml")
         search_paths.append(Path(install_dir) / "app" / "config.example.yaml")
+        search_paths.append(Path(install_dir) / "app" / "pipeline" / "config.example.yaml")
 
     # Walk up from this file
     here = Path(__file__).resolve().parent
