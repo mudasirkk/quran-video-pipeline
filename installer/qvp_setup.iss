@@ -84,7 +84,6 @@ Filename: "{app}\python\pythonw.exe"; Parameters: """{app}\app\launcher\qvp_laun
 [UninstallDelete]
 ; Clean up runtime data on uninstall
 Type: filesandordirs; Name: "{app}\data"
-Type: filesandordirs; Name: "{app}\projects"
 Type: filesandordirs; Name: "{app}\logs"
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\python"
@@ -99,10 +98,10 @@ var
   FreeMB, TotalMB: Cardinal;
 begin
   Result := True;
-  // Warn if less than 500 MB free (installer itself needs ~50 MB, first-run needs more)
-  if GetSpaceOnDisk(ExpandConstant('{localappdata}'), True, FreeMB, TotalMB) and (FreeMB < 500) then begin
+  // Warn if less than 2 GB free (installer itself needs ~50 MB, first-run needs more)
+  if GetSpaceOnDisk(ExpandConstant('{localappdata}'), True, FreeMB, TotalMB) and (FreeMB < 2048) then begin
     if MsgBox(
-      'Your disk has less than 500 MB free. ' +
+      'Your disk has less than 2 GB free. ' +
       'The full installation (including AI models) needs approximately 2-3 GB.' + #13#10#13#10 +
       'Continue anyway?',
       mbConfirmation, MB_YESNO

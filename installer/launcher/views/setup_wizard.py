@@ -19,8 +19,8 @@ from typing import Any, Callable, Optional
 
 import customtkinter  # type: ignore[import-untyped]
 
-from utils.download import download_file
-from utils.gpu_detect import detect_nvidia_gpu
+from utils.download import download_ffmpeg, download_file, download_quran_data
+from utils.gpu_detect import detect_nvidia_gpu, get_torch_install_args
 from utils.pip_runner import PipRunner
 
 logger = logging.getLogger("qvp.setup_wizard")
@@ -28,12 +28,6 @@ logger = logging.getLogger("qvp.setup_wizard")
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-_PYTORCH_INDEX_CPU = "https://download.pytorch.org/whl/cpu"
-_PYTORCH_INDEX_GPU = "https://download.pytorch.org/whl/cu121"
-_FFMPEG_URL = (
-    "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-    "latest/ffmpeg-master-latest-win64-gpl.zip"
-)
 _DEFAULT_WHISPER_MODEL = "tarteel-ai/whisper-base-ar-quran"
 _QURAN_API_BASE = "https://api.alquran.cloud/v1"
 
@@ -276,9 +270,11 @@ class _GPUScreen(customtkinter.CTkFrame):
         customtkinter.CTkButton(
             btn_frame, text="\u2190 Back", width=120, command=self.wizard.prev_screen
         ).pack(side="left")
-        customtkinter.CTkButton(
-            btn_frame, text="Next \u2192", width=120, command=self.wizard.next_screen
-        ).pack(side="right")
+        self._next_btn = customtkinter.CTkButton(
+            btn_frame, text="Next \u2192", width=120, command=self.wizard.next_screen,
+            state="disabled",
+        )
+        self._next_btn.pack(side="right")
 
     def on_show(self) -> None:
         if not self._detection_done:
@@ -327,6 +323,7 @@ class _GPUScreen(customtkinter.CTkFrame):
             self._gpu_radio.configure(state="disabled")
             self.wizard.use_gpu.set(False)
 
+        self._next_btn.configure(state="normal")
         self._update_size()
 
     def _update_size(self) -> None:
@@ -511,16 +508,15 @@ class _InstallScreen(customtkinter.CTkFrame):
     def _run_install(self) -> None:
         python = str(self.wizard.python_exe)
         install_dir = self.wizard.install_dir
-        use_gpu = self.wizard.use_gpu.get()
         cancelled = self.wizard._cancel_event
 
         steps: list[Callable[[], bool]] = [
             lambda: self._step_pip(python),
-            lambda: self._step_pytorch(python, use_gpu),
+            lambda: self._step_pytorch(python),
             lambda: self._step_requirements(python, install_dir),
             lambda: self._step_ffmpeg(install_dir),
             lambda: self._step_whisper(python, install_dir),
-            lambda: self._step_quran_data(python, install_dir),
+            lambda: self._step_quran_data(install_dir),
         ]
 
         for i, step_fn in enumerate(steps):
@@ -556,9 +552,8 @@ class _InstallScreen(customtkinter.CTkFrame):
         self._log("Installing pip...")
         get_pip = Path(python).parent / "get-pip.py"
         if not get_pip.exists():
-            self._log("get-pip.py not found, assuming pip is available.")
-            self._set_step_progress(1.0)
-            return True
+            self._log("ERROR: get-pip.py not found. Embedded Python requires get-pip.py to install pip.")
+            return False
 
         try:
             result = subprocess.run(
@@ -581,8 +576,9 @@ class _InstallScreen(customtkinter.CTkFrame):
         return True
 
     # -- Step 2: PyTorch ---
-    def _step_pytorch(self, python: str, use_gpu: bool) -> bool:
-        index_url = _PYTORCH_INDEX_GPU if use_gpu else _PYTORCH_INDEX_CPU
+    def _step_pytorch(self, python: str) -> bool:
+        use_gpu = self.wizard.use_gpu.get()
+        torch_args = get_torch_install_args(use_gpu)
         mode_label = "GPU/CUDA" if use_gpu else "CPU"
         self._log(f"Installing PyTorch ({mode_label})...")
 
@@ -595,7 +591,7 @@ class _InstallScreen(customtkinter.CTkFrame):
             self._log(f"  {line}")
 
         ok = runner.install_packages(
-            args=["torch", "torchaudio", "--index-url", index_url],
+            args=torch_args,
             progress_callback=_pip_progress,
             log_callback=_pip_log,
         )
@@ -609,6 +605,7 @@ class _InstallScreen(customtkinter.CTkFrame):
     def _step_requirements(self, python: str, install_dir: Path) -> bool:
         # Try multiple possible locations for the requirements file
         candidates = [
+            install_dir / "app" / "requirements_runtime.txt",
             install_dir / "app" / "installer" / "requirements_runtime.txt",
             install_dir / "installer" / "requirements_runtime.txt",
         ]
@@ -619,9 +616,8 @@ class _InstallScreen(customtkinter.CTkFrame):
                 break
 
         if req_file is None:
-            self._log("requirements_runtime.txt not found \u2014 skipping.")
-            self._set_step_progress(1.0)
-            return True
+            self._log("ERROR: requirements_runtime.txt not found in any expected location.")
+            return False
 
         self._log(f"Installing dependencies from {req_file.name}...")
 
@@ -654,45 +650,19 @@ class _InstallScreen(customtkinter.CTkFrame):
             return True
 
         self._log("Downloading FFmpeg...")
-        ffmpeg_dir.mkdir(parents=True, exist_ok=True)
-        zip_path = ffmpeg_dir / "ffmpeg.zip"
+
+        def _progress(downloaded: int, total: int, speed: float) -> None:
+            if total > 0:
+                self._set_step_progress(downloaded / total)
 
         try:
-            def _progress(downloaded: int, total: int, speed: float) -> None:
-                if total > 0:
-                    pct = downloaded / total
-                    self._set_step_progress(pct * 0.8)  # 80% for download
-
-            download_file(
-                url=_FFMPEG_URL,
-                dest_path=str(zip_path),
+            download_ffmpeg(
+                dest_dir=str(ffmpeg_dir),
                 progress_callback=_progress,
+                cancel_event=self.wizard._cancel_event,
             )
         except Exception as exc:
-            self._log(f"FFmpeg download failed: {exc}")
-            return False
-
-        # Extract
-        self._log("Extracting FFmpeg...")
-        self._set_step_progress(0.85)
-        try:
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                zf.extractall(ffmpeg_dir)
-
-            # The zip typically contains a nested folder -- move binaries up
-            for child in ffmpeg_dir.iterdir():
-                if child.is_dir():
-                    bin_dir = child / "bin"
-                    if bin_dir.exists():
-                        for exe in bin_dir.glob("*.exe"):
-                            dest = ffmpeg_dir / exe.name
-                            if not dest.exists():
-                                shutil.move(str(exe), str(dest))
-                        break
-
-            zip_path.unlink(missing_ok=True)
-        except Exception as exc:
-            self._log(f"FFmpeg extraction failed: {exc}")
+            self._log(f"FFmpeg download/extraction failed: {exc}")
             return False
 
         self._set_step_progress(1.0)
@@ -716,29 +686,32 @@ class _InstallScreen(customtkinter.CTkFrame):
         )
 
         try:
-            result = subprocess.run(
+            proc = subprocess.Popen(
                 [python, "-c", script],
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
                 env=env,
-                timeout=600,  # 10 minute timeout for model download
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except subprocess.TimeoutExpired:
-            self._log("Whisper model download timed out (10 min limit).")
-            return False
         except OSError as exc:
             self._log(f"Failed to start Whisper download: {exc}")
             return False
 
-        if result.stdout:
-            for line in result.stdout.strip().splitlines()[-5:]:
-                self._log(f"  {line}")
-        if result.returncode != 0:
-            stderr_text = (
-                result.stderr[-500:] if result.stderr else "Whisper download failed"
-            )
-            self._log(stderr_text)
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                stripped = line.rstrip()
+                if stripped:
+                    self._log(f"  {stripped}")
+            proc.wait(timeout=600)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            self._log("Whisper model download timed out (10 min limit).")
+            return False
+
+        if proc.returncode != 0:
+            self._log("Whisper download failed.")
             return False
 
         self._set_step_progress(1.0)
@@ -746,59 +719,34 @@ class _InstallScreen(customtkinter.CTkFrame):
         return True
 
     # -- Step 6: Quran data ---
-    def _step_quran_data(self, python: str, install_dir: Path) -> bool:
+    def _step_quran_data(self, install_dir: Path) -> bool:
         self._log("Downloading Quran data from Al Quran Cloud API...")
         quran_dir = install_dir / "data" / "quran"
         quran_dir.mkdir(parents=True, exist_ok=True)
 
-        quran_file = quran_dir / "quran-uthmani.json"
-        if quran_file.exists():
+        uthmani_file = quran_dir / "quran-uthmani.json"
+        sahih_file = quran_dir / "en-sahih.json"
+        if uthmani_file.exists() and sahih_file.exists():
             self._log("Quran data already present \u2014 skipping.")
             self._set_step_progress(1.0)
             return True
 
-        # Use a Python subprocess to download via urllib (no external deps)
-        script = (
-            "import json, pathlib, urllib.request\n"
-            f"out = pathlib.Path(r'{quran_dir}')\n"
-            "url = 'https://api.alquran.cloud/v1/quran/quran-uthmani'\n"
-            "print('Fetching Quran text data...')\n"
-            "with urllib.request.urlopen(url, timeout=120) as resp:\n"
-            "    data = json.loads(resp.read().decode('utf-8'))\n"
-            "(out / 'quran-uthmani.json').write_text(\n"
-            "    json.dumps(data, ensure_ascii=False, indent=2),\n"
-            "    encoding='utf-8',\n"
-            ")\n"
-            "print('Quran text data saved.')\n"
-        )
+        def _progress(downloaded: int, total: int, speed: float) -> None:
+            if total > 0:
+                self._set_step_progress(downloaded / total)
 
         try:
-            result = subprocess.run(
-                [python, "-c", script],
-                capture_output=True,
-                text=True,
-                timeout=180,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            download_quran_data(
+                dest_dir=str(quran_dir),
+                progress_callback=_progress,
+                cancel_event=self.wizard._cancel_event,
             )
-        except subprocess.TimeoutExpired:
-            self._log("Quran data download timed out.")
-            return False
-        except OSError as exc:
-            self._log(f"Failed to start Quran data download: {exc}")
-            return False
-
-        if result.stdout:
-            self._log(result.stdout.strip())
-        if result.returncode != 0:
-            stderr_text = (
-                result.stderr[-500:]
-                if result.stderr
-                else "Quran data download failed"
-            )
-            self._log(stderr_text)
+        except Exception as exc:
+            self._log(f"Quran data download failed: {exc}")
             return False
 
         self._set_step_progress(1.0)
+        self._log("Quran data downloaded successfully.")
         return True
 
 

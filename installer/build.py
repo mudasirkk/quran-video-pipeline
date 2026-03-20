@@ -55,7 +55,7 @@ DOWNLOAD_FONTS_SCRIPT = os.path.join(SCRIPT_DIR, "download_fonts.py")
 # Inno Setup
 INNO_ISS = os.path.join(SCRIPT_DIR, "qvp_setup.iss")
 INNO_PATHS = [
-    r"C:\Users\mudas\AppData\Local\Programs\Inno Setup 6\ISCC.exe",
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Inno Setup 6", "ISCC.exe"),
     r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
     r"C:\Program Files\Inno Setup 6\ISCC.exe",
 ]
@@ -170,6 +170,20 @@ def phase_copy_source() -> None:
         print(f"    Copied {file_count} files")
     else:
         print(f"  WARNING: qvp/ directory not found at {qvp_src}")
+
+    pipeline_main_src = os.path.join(PROJECT_ROOT, "pipeline.py")
+    if os.path.isfile(pipeline_main_src):
+        shutil.copy2(pipeline_main_src, os.path.join(PIPELINE_DIR, "pipeline.py"))
+        print(f"  Copied pipeline.py")
+    else:
+        print(f"  WARNING: pipeline.py not found at {pipeline_main_src}")
+
+    example_config_src = os.path.join(PROJECT_ROOT, "config.example.yaml")
+    if os.path.isfile(example_config_src):
+        shutil.copy2(example_config_src, os.path.join(PIPELINE_DIR, "config.example.yaml"))
+        print(f"  Copied config.example.yaml")
+    else:
+        print(f"  WARNING: config.example.yaml not found at {example_config_src}")
 
     # Copy launcher source (if it exists)
     launcher_src = os.path.join(PROJECT_ROOT, "installer", "launcher")

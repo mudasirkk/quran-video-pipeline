@@ -16,7 +16,7 @@ from typing import Any
 
 import customtkinter  # type: ignore[import-untyped]
 
-from utils.gpu_detect import detect_gpu
+from utils.gpu_detect import detect_nvidia_gpu
 
 logger = logging.getLogger("qvp.settings")
 
@@ -258,15 +258,15 @@ class SettingsWindow(customtkinter.CTkToplevel):
 
     def _run_gpu_detect(self) -> None:
         try:
-            info = detect_gpu()
+            info = detect_nvidia_gpu()
         except Exception:
-            info = {"gpu_found": False}
+            info = None
         self.after(0, lambda: self._show_gpu_result(info))
 
-    def _show_gpu_result(self, info: dict[str, Any]) -> None:
-        if info.get("gpu_found"):
+    def _show_gpu_result(self, info: dict[str, Any] | None) -> None:
+        if info is not None:
             name = info.get("name", "NVIDIA GPU")
-            vram = info.get("vram_mb", 0)
+            vram = info.get("memory_mb", 0)
             vram_text = f" ({vram} MB VRAM)" if vram else ""
             self._gpu_detect_label.configure(
                 text=f"Detected: {name}{vram_text}",

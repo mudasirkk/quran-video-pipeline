@@ -53,13 +53,13 @@ _SURAH_NAMES: list[str] = [
 # Theme definitions: (id, display_name, preview_color)
 _THEMES: list[tuple[str, str, str]] = [
     ("midnight-navy", "Midnight Navy", "#0d1b2a"),
-    ("cream-paper", "Cream Paper", "#f5f0e1"),
-    ("emerald-mosque", "Emerald Mosque", "#064e3b"),
-    ("dark-gold", "Dark Gold", "#1a1a0e"),
+    ("parchment-classic", "Parchment Classic", "#f5f0e8"),
+    ("emerald-garden", "Emerald Garden", "#051a0a"),
+    ("desert-gold", "Desert Gold", "#1a0f05"),
     ("sunset-warm", "Sunset Warm", "#7c2d12"),
-    ("ocean-deep", "Ocean Deep", "#0c4a6e"),
-    ("desert-sand", "Desert Sand", "#92400e"),
-    ("forest-green", "Forest Green", "#14532d"),
+    ("royal-purple", "Royal Purple", "#0d051a"),
+    ("minimal-white", "Minimal White", "#ffffff"),
+    ("deep-space", "Deep Space", "#030810"),
 ]
 
 _STEP_TITLES = [
@@ -228,7 +228,7 @@ class ProjectWizard(customtkinter.CTkToplevel):
         preset_map = {
             "Fast (preview)": "fast",
             "Balanced (recommended)": "balanced",
-            "High Quality (slow)": "high_quality",
+            "High Quality (slow)": "high",
         }
         self.data["video_preset"] = preset_map.get(
             self.data.get("video_preset", "Balanced (recommended)"), "balanced"
@@ -303,10 +303,13 @@ class ProjectWizard(customtkinter.CTkToplevel):
         try:
             from views.pipeline_runner import PipelineRunner  # type: ignore[import-not-found]
 
+            master = self.master
+            install_dir = self.install_dir
+            on_complete = self._on_complete
             self.destroy()
             PipelineRunner(
-                master=self.master,
-                install_dir=self.install_dir,
+                master=master,
+                install_dir=install_dir,
                 config_path=config_path,
             )
         except ImportError:
@@ -314,8 +317,8 @@ class ProjectWizard(customtkinter.CTkToplevel):
             _show_error(self, "Pipeline runner view is not available.")
             return
 
-        if self._on_complete:
-            self._on_complete()
+        if on_complete:
+            on_complete()
 
     def _generate_project_name(self) -> str:
         prayer = self.data.get("prayer_type", "taraweeh").lower()
@@ -908,7 +911,7 @@ class _StepTheme(customtkinter.CTkFrame):
             preview.pack_propagate(False)
 
             # For light themes, add a dark text sample
-            text_col = "black" if preview_color in ("#f5f0e1",) else "white"
+            text_col = "black" if preview_color in ("#f5f0e8", "#ffffff") else "white"
             customtkinter.CTkLabel(
                 preview,
                 text="\u0628\u0650\u0633\u0652\u0645\u0650",
