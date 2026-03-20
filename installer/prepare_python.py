@@ -217,7 +217,7 @@ def add_tkinter_support(target_dir: str) -> None:
                         extracted_count += file_count
 
     # 5. Also copy zlib if present (sometimes needed by tkinter)
-    for extra_dll in ["_zlib.pyd", "zlib.pyd"]:
+    for extra_dll in ["_zlib.pyd", "zlib.pyd", "zlib1.dll"]:
         dll_src = os.path.join(build_prefix, "DLLs", extra_dll)
         if os.path.isfile(dll_src):
             dest = os.path.join(target_dir, extra_dll)

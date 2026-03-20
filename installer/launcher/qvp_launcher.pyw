@@ -71,10 +71,9 @@ logger = logging.getLogger("qvp.launcher")
 # ---------------------------------------------------------------------------
 try:
     import customtkinter  # noqa: E402
-except ImportError:
+except Exception:
     logger.critical(
-        "customtkinter is not installed. "
-        "Ensure the vendor directory contains customtkinter."
+        "Failed to import customtkinter: %s", traceback.format_exc()
     )
     sys.exit(1)
 

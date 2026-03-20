@@ -19,7 +19,7 @@ BUILD_OUTPUT = os.path.join(SCRIPT_DIR, "..", "build_output")
 STAGING_DIR = os.path.join(BUILD_OUTPUT, "staging")
 VENDOR_DIR = os.path.join(STAGING_DIR, "app", "vendor")
 
-PACKAGES = ["customtkinter", "darkdetect"]
+PACKAGES = ["customtkinter", "darkdetect", "packaging"]
 
 
 def _cleanup_dist_info(target_dir: str) -> int:
