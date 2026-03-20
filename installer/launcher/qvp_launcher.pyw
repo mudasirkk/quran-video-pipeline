@@ -41,6 +41,8 @@ os.environ["HF_HOME"] = str(INSTALL_DIR / "data" / "models")
 _python_dir = INSTALL_DIR / "python"
 if _python_dir.is_dir():
     os.add_dll_directory(str(_python_dir))
+    os.environ["TCL_LIBRARY"] = str(_python_dir / "Lib" / "tcl8.6")
+    os.environ["TK_LIBRARY"] = str(_python_dir / "Lib" / "tk8.6")
 
 # ---------------------------------------------------------------------------
 # Vendor path -- CustomTkinter and other vendored packages live here
