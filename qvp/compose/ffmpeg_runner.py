@@ -47,21 +47,23 @@ def build_frame_list_file(
     """
     Build a concat demuxer file listing all frames in a directory.
 
-    Frames must be named ``frame_XXXXXX.png`` (zero-padded 6 digits).
-    The generated file uses the FFmpeg concat demuxer format::
+    Frames must be named ``frame_XXXXXX.png`` or ``frame_XXXXXX.jpg``
+    (zero-padded 6 digits).  The generated file uses the FFmpeg concat
+    demuxer format::
 
-        file '/path/to/frame_000000.png'
+        file '/path/to/frame_000000.jpg'
         duration 0.033333
-        file '/path/to/frame_000001.png'
+        file '/path/to/frame_000001.jpg'
         duration 0.033333
         ...
-        file '/path/to/frame_000999.png'
+        file '/path/to/frame_000999.jpg'
 
     The last entry is repeated without a duration line, which is required
     by the concat demuxer to avoid cutting off the final frame.
 
     Args:
-        frame_dir: Directory containing ``frame_*.png`` files.
+        frame_dir: Directory containing ``frame_*.png`` or ``frame_*.jpg``
+            files.
         fps: Frame rate (determines duration per frame).
         output_path: Where to write the list file.  Uses a temp file
             if *None*.
@@ -74,11 +76,11 @@ def build_frame_list_file(
     """
     frames = sorted(
         f for f in os.listdir(frame_dir)
-        if f.startswith("frame_") and f.endswith(".png")
+        if f.startswith("frame_") and f.endswith((".png", ".jpg"))
     )
 
     if not frames:
-        raise ValueError(f"No frame_*.png files found in {frame_dir}")
+        raise ValueError(f"No frame_*.png or frame_*.jpg files found in {frame_dir}")
 
     duration = 1.0 / fps
 
