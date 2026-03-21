@@ -25,7 +25,7 @@ surah_detection: "auto"         # "auto" or "manual"
 
 # --- Silence Detection ---
 silence:
-  threshold_dbfs: -40           # Silence threshold in dBFS (lower = more sensitive)
+  threshold_dbfs: auto          # "auto" detects from audio levels, or set a number like -40
   min_silence_duration_ms: 800  # Gaps shorter than this are NOT treated as silence
   min_segment_duration_ms: 500  # Audio segments shorter than this are discarded
 
