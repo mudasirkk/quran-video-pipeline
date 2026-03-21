@@ -3,7 +3,7 @@
  *
  * Handles:
  *   - Checkpoint 1: segment classification toggles, filtering, bulk actions
- *   - Checkpoint 2: ayah timeline display (read-only for now, submit as-is)
+ *   - Checkpoint 2: ayah editing (remove, timing edits, confidence flags)
  *   - Submit button: POST data to /api/submit, which unblocks the pipeline
  */
 
@@ -115,6 +115,74 @@
         if (el) el.textContent = kept;
     }
 
+    // ── Ayah review (Checkpoint 2) ─────────────────────────────
+
+    function initAyahReview() {
+        var timeline = window.QVP.timeline;
+        if (!timeline || !timeline.ayahs) return;
+
+        var ayahs = timeline.ayahs;
+
+        // Auto-flag low-confidence cards on load
+        document.querySelectorAll(".ayah-card").forEach(function (card) {
+            var idx = parseInt(card.dataset.idx, 10);
+            if (ayahs[idx] && (ayahs[idx].confidence || 0) < 0.6) {
+                card.classList.add("ayah-card--low-conf");
+            }
+        });
+
+        // Remove handler
+        document.querySelectorAll("[data-remove-idx]").forEach(function (btn) {
+            btn.addEventListener("click", function (e) {
+                e.preventDefault();
+                var idx = parseInt(this.dataset.removeIdx, 10);
+                ayahs[idx]._removed = true;
+                var card = this.closest(".ayah-card");
+                if (card) card.classList.add("ayah-card--removed");
+                updateAyahRemainingCount();
+            });
+        });
+
+        // Timing editor — start_ms changes
+        document.querySelectorAll(".timing-start").forEach(function (input) {
+            input.addEventListener("change", function () {
+                var idx = parseInt(this.dataset.idx, 10);
+                var val = parseInt(this.value, 10) || 0;
+                ayahs[idx].start_ms = val;
+                recalcDuration(idx);
+            });
+        });
+
+        // Timing editor — end_ms changes
+        document.querySelectorAll(".timing-end").forEach(function (input) {
+            input.addEventListener("change", function () {
+                var idx = parseInt(this.dataset.idx, 10);
+                var val = parseInt(this.value, 10) || 0;
+                ayahs[idx].end_ms = val;
+                recalcDuration(idx);
+            });
+        });
+
+        updateAyahRemainingCount();
+    }
+
+    function recalcDuration(idx) {
+        var ayahs = window.QVP.timeline.ayahs;
+        var a = ayahs[idx];
+        var dur = Math.round(((a.end_ms || 0) - (a.start_ms || 0)) / 100) / 10;
+        a.duration_s = dur;
+        var el = document.querySelector('[data-dur-idx="' + idx + '"]');
+        if (el) el.textContent = dur + "s";
+    }
+
+    function updateAyahRemainingCount() {
+        var timeline = window.QVP.timeline;
+        if (!timeline || !timeline.ayahs) return;
+        var remaining = timeline.ayahs.filter(function (a) { return !a._removed; }).length;
+        var el = document.getElementById("ayah-remaining-count");
+        if (el) el.textContent = remaining;
+    }
+
     // ── Submit handler (both checkpoints) ───────────────────────
 
     function initSubmit() {
@@ -128,6 +196,11 @@
             var data;
             if (window.QVP.segments) {
                 data = window.QVP.segments;
+            } else if (window.QVP.timeline && window.QVP.timeline.ayahs) {
+                var filtered = window.QVP.timeline.ayahs.filter(function (a) {
+                    return !a._removed;
+                });
+                data = { ayahs: filtered };
             } else if (window.QVP.timeline) {
                 data = window.QVP.timeline;
             } else {
@@ -161,6 +234,7 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         initSegmentReview();
+        initAyahReview();
         initSubmit();
     });
 })();

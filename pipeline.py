@@ -126,6 +126,8 @@ def run_pipeline(config, start_stage=1):
             timeline["ayah"] = ayah_num
             timeline["start_ms"] = boundary["start_ms"]
             timeline["end_ms"] = boundary["end_ms"]
+            timeline["confidence"] = boundary.get("confidence", 0.0)
+            timeline["duration_s"] = round((boundary["end_ms"] - boundary["start_ms"]) / 1000, 1)
             ayah_timelines.append(timeline)
         clean_timeline = {"ayahs": ayah_timelines}
 

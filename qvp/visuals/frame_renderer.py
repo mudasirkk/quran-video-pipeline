@@ -16,6 +16,13 @@ Frame types:
 - Bismillah card: decorative "Now entering Surah X" transition
 - Ameen card: brief "Ameen" overlay
 - Rakat label: "End of Rakat N" on black
+
+Performance optimisations:
+- Background images are cached per theme (rendered once per unique theme)
+- A base frame is built once per ayah with all static elements
+- Per-frame loop only overdraws the active word + glow + progress bar
+- Glow blur templates are cached by (width, height, color, blur_radius)
+- Frames are saved as JPEG (faster I/O, smaller files)
 """
 
 from __future__ import annotations
@@ -46,6 +53,7 @@ from qvp.visuals.word_highlight import (
     WordState,
     compute_ayah_progress,
     compute_word_states,
+    get_active_word_index,
 )
 
 logger = logging.getLogger(__name__)
@@ -128,7 +136,24 @@ def _font(theme: dict, key: str, size_key: str) -> ImageFont.FreeTypeFont:
     return load_font(font_name, font_size)
 
 
-# ─── Background rendering ───────────────────────────────────────────
+# ─── Background rendering + caching ─────────────────────────────────
+
+_bg_cache: dict[tuple, Image.Image] = {}
+
+
+def _bg_cache_key(theme: dict) -> tuple:
+    """Build a hashable cache key from the theme's background-relevant colors."""
+    colors = theme.get("colors", {})
+    bg = colors.get("background", "#050d1a")
+    gradient = colors.get("background_gradient", {})
+    if gradient:
+        return (
+            bg,
+            gradient.get("type", ""),
+            gradient.get("center", ""),
+            gradient.get("edge", ""),
+        )
+    return (bg,)
 
 
 def render_background(theme: dict) -> Image.Image:
@@ -175,6 +200,14 @@ def render_background(theme: dict) -> Image.Image:
     return img
 
 
+def _get_cached_background(theme: dict) -> Image.Image:
+    """Return cached background image, rendering only on first call per theme."""
+    key = _bg_cache_key(theme)
+    if key not in _bg_cache:
+        _bg_cache[key] = render_background(theme)
+    return _bg_cache[key].copy()
+
+
 # ─── Underline / glow rendering ─────────────────────────────────────
 
 
@@ -211,6 +244,30 @@ def _draw_underline(
     )
 
 
+# ─── Glow underline rendering + caching ─────────────────────────────
+
+_glow_cache: dict[tuple, Image.Image] = {}
+
+
+def _get_glow(
+    width: int,
+    height: int,
+    color: tuple[int, int, int],
+    blur_radius: int,
+    intensity: float,
+) -> Image.Image:
+    """Return a cached glow blur template for the given parameters."""
+    glow_alpha = int(255 * intensity)
+    key = (width, height, color, blur_radius, glow_alpha)
+    if key not in _glow_cache:
+        glow_img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        glow_draw = ImageDraw.Draw(glow_img)
+        glow_color = (*color, glow_alpha)
+        glow_draw.rectangle([0, 0, width, height], fill=glow_color)
+        _glow_cache[key] = glow_img.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+    return _glow_cache[key].copy()
+
+
 def _draw_glow_underline(
     img: Image.Image,
     x: int,
@@ -224,36 +281,32 @@ def _draw_glow_underline(
     intensity: float = 0.4,
 ) -> Image.Image:
     """
-    Draw a glowing underline with blur effect.
+    Draw a glowing underline with blur effect using cached glow templates.
 
-    Creates the glow on a separate layer and composites it.
+    Only the visible (swept) portion is composited onto the image.
     """
     if progress <= 0 or intensity <= 0:
         return img
-
-    # Create glow layer
-    glow = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    glow_draw = ImageDraw.Draw(glow)
 
     underline_y = y + height + 2
     sweep_width = int(width * progress)
     right_edge = x + width
     left_edge = right_edge - sweep_width
 
-    glow_alpha = int(255 * intensity)
-    glow_color = (*color, glow_alpha)
+    # Glow region dimensions (slightly taller than the underline)
+    glow_h = underline_height + 4
+    glow_top = underline_y - 2
 
-    glow_draw.rectangle(
-        [left_edge, underline_y - 2, right_edge, underline_y + underline_height + 2],
-        fill=glow_color,
-    )
+    # Get cached full-width glow template and crop to sweep region
+    glow_template = _get_glow(sweep_width, glow_h, color, blur_radius, intensity)
 
-    # Blur the glow
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=blur_radius))
+    # Create a full-frame glow layer and paste the template at the right position
+    glow_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    glow_layer.paste(glow_template, (left_edge, glow_top))
 
     # Composite onto main image
     img_rgba = img.convert("RGBA")
-    img_rgba = Image.alpha_composite(img_rgba, glow)
+    img_rgba = Image.alpha_composite(img_rgba, glow_layer)
     return img_rgba.convert("RGB")
 
 
@@ -340,73 +393,45 @@ def _draw_progress_bar(
         )
 
 
-# ─── Main frame rendering ───────────────────────────────────────────
+# ─── Base frame builder (once per ayah) ─────────────────────────────
 
 
-def render_ayah_frame(
+def _build_base_frame(
     words: list[dict],
-    current_time_ms: int,
     theme: dict,
-    surah_name: str = "",
-    ayah_num: int = 0,
-    total_ayahs: int = 0,
-    english_text: str = "",
-    overall_progress: float = 0.0,
-    layout_cache: LayoutResult | None = None,
+    surah_name: str,
+    ayah_num: int,
+    total_ayahs: int,
+    english_text: str,
+    layout_cache: LayoutResult,
 ) -> Image.Image:
     """
-    Render a single video frame showing the current state of ayah recitation.
+    Build the static base frame for an ayah, containing all elements that
+    do not change from frame to frame:
 
-    Args:
-        words: List of word dicts with {text, start_ms, end_ms}.
-        current_time_ms: Current playback time in ms.
-        theme: Loaded theme dict.
-        surah_name: Arabic surah name for the badge.
-        ayah_num: Current ayah number.
-        total_ayahs: Total ayahs in the surah.
-        english_text: English translation text.
-        overall_progress: Overall progress (0.0–1.0) for progress bar.
-        layout_cache: Pre-computed layout (avoids re-computing every frame).
+    - Cached background
+    - Ornaments
+    - Surah badge
+    - Ayah number indicator
+    - ALL words rendered in upcoming_color (no passed/active distinction)
+    - Ayah ending marker in marker color (never highlighted)
+    - English translation
 
-    Returns:
-        PIL Image (1920x1080 RGB).
+    The per-frame loop copies this base and overdraws only the active word,
+    its glow/underline, and the progress bar.
     """
-    # Background
-    img = render_background(theme)
+    img = _get_cached_background(theme)
     draw = ImageDraw.Draw(img)
 
     layout_cfg = theme.get("layout", {})
     typo = theme.get("typography", {})
     colors = theme.get("colors", {})
-    animation = theme.get("animation", {})
 
     arabic_font = _font(theme, "arabic_font", "arabic_size")
-    arabic_size = typo.get("arabic_size", 46)
-
-    # Compute word layout
-    if layout_cache is None:
-        word_texts = [w.get("text", "") for w in words]
-        layout_cache = layout_ayah_words(
-            word_texts,
-            font=arabic_font,
-            vertical_position=layout_cfg.get("arabic_vertical_position", 0.38),
-            line_height_multiplier=typo.get("arabic_line_height", 2.0),
-        )
-
-    # Compute word highlight states
-    easing = animation.get("underline_easing", "ease-out")
-    highlights = compute_word_states(words, current_time_ms, easing=easing)
-
-    # Color config
     upcoming_color = _color(theme, "arabic_upcoming", "#5a6a80")
-    active_color = _color(theme, "arabic_active", "#e8d5a3")
-    passed_color = _color(theme, "arabic_passed", "#8a9ab0")
-    underline_color = _color(theme, "underline_color", "#e8d5a3")
-    underline_passed_color = _color(theme, "underline_passed_color", "#4a6a8a")
-    glow_color_rgb = _color(theme, "glow_color", "#e8d5a3")
-    glow_intensity = colors.get("glow_intensity", 0.4)
-    underline_height = animation.get("underline_height_px", 3)
-    glow_blur = animation.get("glow_blur_radius", 8)
+
+    # Marker color: use theme's marker_color if available, else muted gold/amber
+    marker_color = _color(theme, "ayah_marker", "#b8963e")
 
     # Draw ornaments
     if layout_cfg.get("show_ornaments", True):
@@ -440,27 +465,195 @@ def render_ayah_frame(
         num_text, nx, ny = layout_ayah_number(ayah_num, total_ayahs, num_font)
         draw.text((nx, ny), num_text, fill=num_color, font=num_font)
 
-    # Draw each word
+    # Draw all words in upcoming color + marker in marker color
+    # The layout_cache includes the ayah marker as the last word position
+    # (if ayah_num was passed to layout_ayah_words). Real word count is
+    # len(words); anything beyond that is the marker.
+    real_word_count = len(words)
     for i, wp in enumerate(layout_cache.words):
+        if i >= real_word_count:
+            # This is the ayah ending marker — draw in marker color
+            _draw_word(draw, wp.display_text, wp.x, wp.y, marker_color, arabic_font)
+        else:
+            _draw_word(draw, wp.display_text, wp.x, wp.y, upcoming_color, arabic_font)
+
+    # Draw English translation
+    if layout_cfg.get("show_translation", True) and english_text:
+        eng_font = _font(theme, "english_font", "english_size")
+        eng_color = _color(theme, "english_text", "#5a7090")
+        eng_y_pos = layout_cfg.get("english_vertical_position", 0.72)
+        eng_display = english_text
+        eng_w, eng_h = measure_text(eng_display, eng_font)
+        eng_x = (FRAME_WIDTH - eng_w) // 2
+        eng_y = int(FRAME_HEIGHT * eng_y_pos) - eng_h // 2
+        draw.text((eng_x, eng_y), eng_display, fill=eng_color, font=eng_font)
+
+    return img
+
+
+# ─── Main frame rendering ───────────────────────────────────────────
+
+
+def render_ayah_frame(
+    words: list[dict],
+    current_time_ms: int,
+    theme: dict,
+    surah_name: str = "",
+    ayah_num: int = 0,
+    total_ayahs: int = 0,
+    english_text: str = "",
+    overall_progress: float = 0.0,
+    layout_cache: LayoutResult | None = None,
+    base_frame: Image.Image | None = None,
+) -> Image.Image:
+    """
+    Render a single video frame showing the current state of ayah recitation.
+
+    When *base_frame* is provided the function copies it and only overdraws
+    the active word highlight, glow underline, and progress bar — a large
+    performance improvement over re-rendering every element each frame.
+
+    Args:
+        words: List of word dicts with {text, start_ms, end_ms}.
+        current_time_ms: Current playback time in ms.
+        theme: Loaded theme dict.
+        surah_name: Arabic surah name for the badge.
+        ayah_num: Current ayah number.
+        total_ayahs: Total ayahs in the surah.
+        english_text: English translation text.
+        overall_progress: Overall progress (0.0-1.0) for progress bar.
+        layout_cache: Pre-computed layout (avoids re-computing every frame).
+        base_frame: Pre-built base frame from ``_build_base_frame()``.
+
+    Returns:
+        PIL Image (1920x1080 RGB).
+    """
+    layout_cfg = theme.get("layout", {})
+    typo = theme.get("typography", {})
+    colors = theme.get("colors", {})
+    animation = theme.get("animation", {})
+
+    arabic_font = _font(theme, "arabic_font", "arabic_size")
+
+    # Compute word layout if needed
+    if layout_cache is None:
+        word_texts = [w.get("text", "") for w in words]
+        layout_cache = layout_ayah_words(
+            word_texts,
+            font=arabic_font,
+            vertical_position=layout_cfg.get("arabic_vertical_position", 0.38),
+            line_height_multiplier=typo.get("arabic_line_height", 2.0),
+            ayah_num=ayah_num if ayah_num > 0 else None,
+        )
+
+    # Compute word highlight states
+    easing = animation.get("underline_easing", "ease-out")
+    highlights = compute_word_states(words, current_time_ms, easing=easing)
+
+    # Color config
+    active_color = _color(theme, "arabic_active", "#e8d5a3")
+    underline_color = _color(theme, "underline_color", "#e8d5a3")
+    glow_color_rgb = _color(theme, "glow_color", "#e8d5a3")
+    glow_intensity = colors.get("glow_intensity", 0.4)
+    underline_height = animation.get("underline_height_px", 3)
+    glow_blur = animation.get("glow_blur_radius", 8)
+
+    # ── Fast path: use pre-built base frame ──────────────────────
+    if base_frame is not None:
+        img = base_frame.copy()
+        draw = ImageDraw.Draw(img)
+
+        # Find and overdraw only the active word
+        active_idx = get_active_word_index(highlights)
+        if active_idx is not None and active_idx < len(layout_cache.words):
+            wp = layout_cache.words[active_idx]
+            h = highlights[active_idx]
+
+            # Overdraw the active word in active color
+            _draw_word(draw, wp.display_text, wp.x, wp.y, active_color, arabic_font)
+
+            # Active glow underline with sweep
+            img = _draw_glow_underline(
+                img, wp.x, wp.y, wp.width, wp.height,
+                glow_color_rgb, h.sweep_progress,
+                underline_height, glow_blur, glow_intensity,
+            )
+            draw = ImageDraw.Draw(img)
+
+            # Solid underline on top of glow
+            _draw_underline(
+                draw, wp.x, wp.y, wp.width, wp.height,
+                underline_color, h.sweep_progress, underline_height,
+            )
+
+        # Draw progress bar
+        if layout_cfg.get("show_progress_bar", True):
+            ayah_progress = compute_ayah_progress(words, current_time_ms)
+            combined_progress = overall_progress + ayah_progress * 0.01
+            _draw_progress_bar(draw, min(1.0, combined_progress), theme)
+
+        return img
+
+    # ── Slow path: full render (used for transition snapshots etc.) ──
+    img = _get_cached_background(theme)
+    draw = ImageDraw.Draw(img)
+
+    upcoming_color = _color(theme, "arabic_upcoming", "#5a6a80")
+    marker_color = _color(theme, "ayah_marker", "#b8963e")
+
+    # Draw ornaments
+    if layout_cfg.get("show_ornaments", True):
+        ornament_color = _color(theme, "ornament", "#2a5080")
+        ornament_width = layout_cfg.get("ornament_width", 300)
+        top_orn_y = layout_cache.top_y - 20 if layout_cache.top_y > 30 else 62
+        _draw_ornament(draw, top_orn_y, ornament_color, ornament_width)
+        bottom_orn_y = layout_cache.top_y + layout_cache.total_height + 20
+        if bottom_orn_y < FRAME_HEIGHT - 150:
+            _draw_ornament(draw, bottom_orn_y, ornament_color, ornament_width)
+
+    # Draw surah badge
+    if layout_cfg.get("show_surah_badge", True) and surah_name:
+        badge_font = load_font(
+            typo.get("english_font", "Inter-Light.ttf"),
+            max(11, typo.get("english_size", 17) - 4),
+        )
+        badge_color = _color(theme, "surah_badge", "#4a7db5")
+        badge_text, bx, by = layout_surah_badge(surah_name, badge_font)
+        draw.text((bx, by), badge_text, fill=badge_color, font=badge_font)
+
+    # Draw ayah number
+    if layout_cfg.get("show_ayah_number", True) and ayah_num > 0:
+        num_font = load_font(
+            typo.get("english_font", "Inter-Light.ttf"),
+            max(10, typo.get("english_size", 17) - 5),
+        )
+        num_color = _color(theme, "ayah_number", "#3a5a7a")
+        num_text, nx, ny = layout_ayah_number(ayah_num, total_ayahs, num_font)
+        draw.text((nx, ny), num_text, fill=num_color, font=num_font)
+
+    # Draw each word
+    real_word_count = len(words)
+    for i, wp in enumerate(layout_cache.words):
+        if i >= real_word_count:
+            # Ayah ending marker — always in marker color
+            _draw_word(draw, wp.display_text, wp.x, wp.y, marker_color, arabic_font)
+            continue
+
         if i >= len(highlights):
             break
 
         h = highlights[i]
 
-        # Determine color and underline based on state
-        if h.state == WordState.UPCOMING:
-            word_color = upcoming_color
-        elif h.state == WordState.ACTIVE:
+        # Only ACTIVE gets distinct color; PASSED uses upcoming_color
+        if h.state == WordState.ACTIVE:
             word_color = active_color
-        elif h.state == WordState.PASSED:
-            word_color = passed_color
         else:
             word_color = upcoming_color
 
         # Draw the word text
         _draw_word(draw, wp.display_text, wp.x, wp.y, word_color, arabic_font)
 
-        # Draw underline for active/passed words
+        # Draw underline for active words only
         if h.state == WordState.ACTIVE:
             # Active glow underline with sweep
             img = _draw_glow_underline(
@@ -474,12 +667,6 @@ def render_ayah_frame(
             _draw_underline(
                 draw, wp.x, wp.y, wp.width, wp.height,
                 underline_color, h.sweep_progress, underline_height,
-            )
-        elif h.state == WordState.PASSED:
-            # Faded underline for passed words
-            _draw_underline(
-                draw, wp.x, wp.y, wp.width, wp.height,
-                underline_passed_color, 1.0, underline_height,
             )
 
     # Draw English translation
@@ -527,7 +714,7 @@ def render_bismillah_card(
     label_font = load_font(typo.get("english_font", "Inter-Light.ttf"), 16)
 
     # Bismillah text
-    bismillah = "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"
+    bismillah = "\u0628\u0650\u0633\u0652\u0645\u0650 \u0671\u0644\u0644\u0651\u064e\u0647\u0650 \u0671\u0644\u0631\u0651\u064e\u062d\u0652\u0645\u064e\u0640\u0670\u0646\u0650 \u0671\u0644\u0631\u0651\u064e\u062d\u0650\u064a\u0645\u0650"
     display, bx, by = layout_centered_text(bismillah, arabic_font, vertical_position=0.40)
     draw.text((bx, by), display, fill=text_color, font=arabic_font)
 
@@ -559,7 +746,7 @@ def render_ameen_card(theme: dict) -> Image.Image:
     typo = theme.get("typography", {})
     arabic_font = load_font(typo.get("arabic_bold_font", typo.get("arabic_font", "Amiri-Regular.ttf")), 64)
 
-    ameen_text = "آمِين"
+    ameen_text = "\u0622\u0645\u0650\u064a\u0646"
     display, ax, ay = layout_centered_text(ameen_text, arabic_font, vertical_position=0.45)
     draw.text((ax, ay), display, fill=text_color, font=arabic_font)
 
@@ -597,7 +784,7 @@ def render_rakat_label(
 # ─── Layout precomputation ────────────────────────────────────────────
 
 
-def _precompute_layout(words: list[dict], theme: dict) -> LayoutResult:
+def _precompute_layout(words: list[dict], theme: dict, ayah_num: int = 0) -> LayoutResult:
     """Pre-compute word layout for an ayah (reused across all its frames)."""
     word_texts = [w.get("text", "") for w in words]
     arabic_font = _font(theme, "arabic_font", "arabic_size")
@@ -608,6 +795,7 @@ def _precompute_layout(words: list[dict], theme: dict) -> LayoutResult:
         font=arabic_font,
         vertical_position=layout_cfg.get("arabic_vertical_position", 0.38),
         line_height_multiplier=typo.get("arabic_line_height", 2.0),
+        ayah_num=ayah_num if ayah_num > 0 else None,
     )
 
 
@@ -615,9 +803,12 @@ def _precompute_layout(words: list[dict], theme: dict) -> LayoutResult:
 
 
 def _save_frame(img: Image.Image, frame_dir: str, frame_idx: int) -> None:
-    """Save a single frame as a PNG file."""
-    path = os.path.join(frame_dir, f"frame_{frame_idx:06d}.png")
-    img.save(path, "PNG")
+    """Save a single frame as a JPEG file."""
+    path = os.path.join(frame_dir, f"frame_{frame_idx:06d}.jpg")
+    # JPEG does not support alpha; convert RGBA to RGB if needed
+    if img.mode == "RGBA":
+        img = img.convert("RGB")
+    img.save(path, "JPEG", quality=95)
 
 
 # ─── Rakat-set grouping ───────────────────────────────────────────────
@@ -711,7 +902,7 @@ def _render_rakat_set_frames(
 
         inserted_special = False
 
-        # ── Rakat change → rakat label ────────────────────────────
+        # ── Rakat change -> rakat label ────────────────────────────
         if (
             prev_rakat is not None
             and rakat is not None
@@ -740,7 +931,7 @@ def _render_rakat_set_frames(
             prev_frame = rakat_label_img
             inserted_special = True
 
-        # ── Surah change to non-Fatiha → bismillah card ──────────
+        # ── Surah change to non-Fatiha -> bismillah card ──────────
         if (
             prev_surah is not None
             and surah != prev_surah
@@ -797,7 +988,25 @@ def _render_rakat_set_frames(
             prev_rakat = rakat
             continue
 
-        layout_cache = _precompute_layout(words, theme)
+        layout_cache = _precompute_layout(words, theme, ayah_num)
+
+        # Build the base frame once for this ayah
+        base_frame = _build_base_frame(
+            words, theme, surah_name, ayah_num,
+            total_in_surah, english, layout_cache,
+        )
+
+        ayah_duration_ms = ayah_end - ayah_start
+        ayah_total_frames = max(1, int(ayah_duration_ms / ms_per_frame))
+        ayah_frame_num = 0
+        duration_s = ayah_duration_ms / 1000
+
+        print(
+            f"    {surah}:{ayah_num} -- {ayah_total_frames} frames "
+            f"({duration_s:.1f}s)",
+            end="",
+            flush=True,
+        )
 
         t = float(ayah_start)
         while t <= ayah_end:
@@ -809,11 +1018,20 @@ def _render_rakat_set_frames(
                 english_text=english,
                 overall_progress=overall_progress,
                 layout_cache=layout_cache,
+                base_frame=base_frame,
             )
             _save_frame(frame_img, frame_dir, frame_idx)
             frame_idx += 1
+            ayah_frame_num += 1
             prev_frame = frame_img
             t += ms_per_frame
+
+            # Print progress every 300 frames (~10s of video)
+            if ayah_frame_num % 300 == 0:
+                pct = int(ayah_frame_num / ayah_total_frames * 100)
+                print(f" {pct}%", end="", flush=True)
+
+        print(" done", flush=True)
 
         # ── Ameen card after Al-Fatiha (surah 1, ayah 7) ─────────
         if surah == 1 and ayah_num == 7 and ameen_style == "card":
@@ -858,7 +1076,7 @@ def render_all_frames(
     Generate all video frames at 30fps for the full recording.
 
     Produces one frame directory per rakat set (e.g. ``rakat_01-02/``)
-    containing sequential ``frame_XXXXXX.png`` files at 1920x1080.
+    containing sequential ``frame_XXXXXX.jpg`` files at 1920x1080.
 
     Handles:
 
@@ -870,7 +1088,7 @@ def render_all_frames(
 
     Args:
         config: Full pipeline config dict.
-        clean_timeline: Dict with ``"ayahs"`` key — a list of ayah dicts,
+        clean_timeline: Dict with ``"ayahs"`` key -- a list of ayah dicts,
             each containing at minimum:
 
             - ``surah`` (int): 1-based surah number

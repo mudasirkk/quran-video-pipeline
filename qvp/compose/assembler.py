@@ -132,7 +132,7 @@ def merge_frame_dirs(
 
     If only one directory is provided, it is returned directly (no copy).
     Otherwise, frames from all directories are linked/copied into a
-    merged directory with continuous ``frame_XXXXXX.png`` numbering.
+    merged directory with continuous ``frame_XXXXXX`` numbering.
 
     Args:
         frame_dirs: Frame directories to merge.
@@ -152,11 +152,12 @@ def merge_frame_dirs(
     for fdir in frame_dirs:
         frames = sorted(
             f for f in os.listdir(fdir)
-            if f.startswith("frame_") and f.endswith(".png")
+            if f.startswith("frame_") and f.endswith((".png", ".jpg"))
         )
         for frame_name in frames:
             src = os.path.abspath(os.path.join(fdir, frame_name))
-            dst = os.path.join(merged_dir, f"frame_{frame_counter:06d}.png")
+            ext = os.path.splitext(frame_name)[1]
+            dst = os.path.join(merged_dir, f"frame_{frame_counter:06d}{ext}")
             if not os.path.exists(dst):
                 try:
                     os.symlink(src, dst)
@@ -260,7 +261,7 @@ def compose_videos(
 
             frame_count = sum(
                 1 for f in os.listdir(merged_dir)
-                if f.startswith("frame_") and f.endswith(".png")
+                if f.startswith("frame_") and f.endswith((".png", ".jpg"))
             )
             print(f"    Frames: {frame_count} ({frame_count / fps:.1f}s at {fps}fps)")
 

@@ -21,6 +21,19 @@
                 {% else %}
                 <span class="badge badge--ok">Clean</span>
                 {% endif %}
+                {% set conf = ayah_data.confidence | default(0.0) %}
+                <span class="{% if conf >= 0.8 %}badge--conf-high{% elif conf >= 0.6 %}badge--conf-mid{% else %}badge--conf-low{% endif %}">{{ "%.0f" | format(conf * 100) }}%</span>
+                <span class="badge--timing">{{ ayah_data.duration_s | default(0) }}s</span>
+                <button class="btn--danger btn--sm" data-remove-idx="{{ ayah_idx }}" type="button">Remove</button>
+            </div>
+
+            <!-- Timing editor -->
+            <div class="timing-editor" data-editor-idx="{{ ayah_idx }}">
+                <label>Start (ms)</label>
+                <input type="number" class="timing-start" data-idx="{{ ayah_idx }}" value="{{ ayah_data.start_ms | default(0) }}" min="0" step="1">
+                <label>End (ms)</label>
+                <input type="number" class="timing-end" data-idx="{{ ayah_idx }}" value="{{ ayah_data.end_ms | default(0) }}" min="0" step="1">
+                <span class="duration-live" data-dur-idx="{{ ayah_idx }}">{{ ayah_data.duration_s | default(0) }}s</span>
             </div>
 
             <!-- Word timeline -->
@@ -73,13 +86,13 @@
 
 {% block footer_left %}
 {% if timeline %}
-<span>{{ timeline | length }} ayah(s) detected</span>
+<span><span id="ayah-remaining-count">{{ timeline | length }}</span> / {{ timeline | length }} ayah(s) remaining</span>
 {% endif %}
 {% endblock %}
 
 {% block scripts %}
 <script>
-    window.QVP.timeline = {{ timeline | tojson }};
+    window.QVP.timeline = {{ timeline_raw | tojson }};
 </script>
 <script src="{{ url_for('static', filename='js/review.js') }}"></script>
 {% endblock %}

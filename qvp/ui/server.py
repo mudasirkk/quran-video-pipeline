@@ -136,9 +136,11 @@ def _create_app() -> Flask:
                 config=_state.config,
             )
         elif cp == "ayahs":
+            ayahs_list = _state.data.get("ayahs", []) if isinstance(_state.data, dict) else _state.data
             return render_template(
                 "review_ayahs.html",
-                timeline=_state.data,
+                timeline=ayahs_list,
+                timeline_raw=_state.data,
                 config=_state.config,
             )
         elif cp == "theme":

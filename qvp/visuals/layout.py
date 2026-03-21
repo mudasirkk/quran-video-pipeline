@@ -239,6 +239,18 @@ def _break_into_lines(
 # ─── Main layout function ───────────────────────────────────────────
 
 
+def _make_ayah_marker(ayah_num: int) -> str:
+    """
+    Build the inline ayah ending marker string.
+
+    Uses the Arabic end-of-ayah sign U+06DD followed by the ayah number
+    rendered in Eastern Arabic (Unicode) numerals.
+    """
+    eastern_digits = "٠١٢٣٤٥٦٧٨٩"
+    num_str = "".join(eastern_digits[int(d)] for d in str(ayah_num))
+    return f"\u06DD{num_str}"
+
+
 def layout_ayah_words(
     words: list[str],
     font: ImageFont.FreeTypeFont | None = None,
@@ -250,12 +262,17 @@ def layout_ayah_words(
     frame_width: int = FRAME_WIDTH,
     frame_height: int = FRAME_HEIGHT,
     padding_x: int = PADDING_X,
+    ayah_num: int | None = None,
 ) -> LayoutResult:
     """
     Compute positions for all words of an ayah on a video frame.
 
     Words are centered on each line and laid out right-to-left (RTL).
     Lines are vertically centered around the specified vertical_position.
+
+    When *ayah_num* is provided, an ayah ending marker (e.g. ۝٣) is
+    appended as an extra "word" at the end of the word list before layout
+    computation so that it participates in line-breaking naturally.
 
     Args:
         words: List of canonical Arabic word strings.
@@ -268,6 +285,7 @@ def layout_ayah_words(
         frame_width: Frame width in pixels.
         frame_height: Frame height in pixels.
         padding_x: Horizontal padding from frame edges.
+        ayah_num: If provided, append an ayah ending marker word.
 
     Returns:
         LayoutResult with word positions.
@@ -278,17 +296,22 @@ def layout_ayah_words(
     if font is None:
         font = load_font(font_name, font_size)
 
+    # Optionally append the ayah ending marker as an extra word
+    all_words = list(words)
+    if ayah_num is not None:
+        all_words.append(_make_ayah_marker(ayah_num))
+
     max_width = frame_width - 2 * padding_x
 
     # Reshape each word for display
-    display_words = [reshape_arabic(w) for w in words]
+    display_words = [reshape_arabic(w) for w in all_words]
 
     # Measure each word
     word_sizes = [measure_text(dw, font) for dw in display_words]
     line_height = int(font_size * line_height_multiplier)
 
     # Break into lines
-    lines = _break_into_lines(words, display_words, font, max_width, word_gap)
+    lines = _break_into_lines(all_words, display_words, font, max_width, word_gap)
     num_lines = len(lines)
     total_height = num_lines * line_height
 
@@ -297,7 +320,7 @@ def layout_ayah_words(
     top_y = center_y - total_height // 2
 
     # Position each word
-    positions = [None] * len(words)
+    positions = [None] * len(all_words)
 
     for line_idx, line_word_indices in enumerate(lines):
         # Calculate total width of this line
@@ -318,7 +341,7 @@ def layout_ayah_words(
             cursor_x -= w_width  # move left by word width
 
             positions[wi] = WordPosition(
-                text=words[wi],
+                text=all_words[wi],
                 display_text=display_words[wi],
                 x=cursor_x,
                 y=y,

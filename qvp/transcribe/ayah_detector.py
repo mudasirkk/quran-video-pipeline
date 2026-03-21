@@ -40,6 +40,15 @@ LOW_CONFIDENCE = 0.60
 # Maximum number of ayahs to skip when looking for next match
 MAX_AYAH_GAP = 5
 
+# Maximum range for broad fallback search (prevents distant false positives)
+MAX_BROAD_GAP = 20
+
+# Minimum similarity ratio for broad fallback matches (stricter than narrow)
+MIN_BROAD_MATCH_RATIO = 0.60
+
+# Stop processing after this many consecutive unmatched segments
+MAX_CONSECUTIVE_MISSES = 3
+
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
 
@@ -326,6 +335,7 @@ def detect_ayahs_in_segments(
     verse_count = _get_verse_count(surah_num)
     boundaries = []
     current_ayah = start_ayah
+    consecutive_misses = 0
 
     for seg in recitation_segments:
         if current_ayah > verse_count:
@@ -347,13 +357,21 @@ def detect_ayahs_in_segments(
         )
 
         if best_score < MIN_MATCH_RATIO:
-            # Try a broader search in case we skipped ahead
+            # Try a broader search in case we skipped ahead (capped range)
+            broad_end = min(current_ayah + MAX_BROAD_GAP, verse_count)
             best_ayah, best_score = match_ayah(
-                seg_text, surah_num, current_ayah, verse_count
+                seg_text, surah_num, current_ayah, broad_end
             )
 
-        if best_score < MIN_MATCH_RATIO:
+        if best_score < MIN_BROAD_MATCH_RATIO:
+            consecutive_misses += 1
+            print(f"    [skip] seg {seg_id}: no match (best={best_score:.2f} for ayah {best_ayah})")
+            if consecutive_misses >= MAX_CONSECUTIVE_MISSES:
+                print(f"  -> Stopping: {MAX_CONSECUTIVE_MISSES} consecutive misses")
+                break
             continue
+
+        consecutive_misses = 0  # reset on successful match
 
         # Check if this segment spans multiple ayahs
         multi_ayah = _detect_multi_ayah_segment(

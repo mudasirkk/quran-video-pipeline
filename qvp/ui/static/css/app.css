@@ -477,3 +477,66 @@ body {
     padding: 40px;
     color: var(--text-dim);
 }
+
+/* --- Ayah Review Editing --- */
+.btn--danger {
+    background: #dc3545;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 14px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: background 0.15s;
+}
+.btn--danger:hover { background: #a71d2a; }
+
+.badge--conf-high { background: #28a745; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; }
+.badge--conf-mid  { background: #fd7e14; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; }
+.badge--conf-low  { background: #dc3545; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; }
+
+.badge--timing {
+    background: #6c757d;
+    color: #fff;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    margin-left: 6px;
+}
+
+.ayah-card--low-conf {
+    border-left: 4px solid #dc3545 !important;
+}
+
+.ayah-card--removed {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+.timing-editor {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: rgba(255,255,255,0.05);
+    border-radius: 6px;
+}
+.timing-editor label {
+    font-size: 0.8rem;
+    color: #adb5bd;
+}
+.timing-editor input[type="number"] {
+    width: 100px;
+    padding: 4px 8px;
+    border: 1px solid #495057;
+    border-radius: 4px;
+    background: #1a1a2e;
+    color: #e0e0e0;
+    font-size: 0.85rem;
+}
+.timing-editor .duration-live {
+    font-size: 0.8rem;
+    color: #adb5bd;
+    margin-left: auto;
+}
