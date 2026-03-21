@@ -9,6 +9,7 @@ Output: list of segments with {id, start_ms, end_ms, type, duration_ms}
 """
 
 import json
+import math
 import os
 from dataclasses import dataclass
 
@@ -112,6 +113,55 @@ def find_segments(
     ]
 
 
+def compute_auto_threshold(audio: AudioSegment, offset_db: float = 3.0) -> float:
+    """Compute a silence threshold from the audio's RMS energy.
+
+    Samples evenly-spaced 1-second chunks, finds the quietest 10th
+    percentile, and returns that level + *offset_db*.  This lands a
+    few dB above the actual silence floor, so silence is detected
+    reliably even for quiet recordings.
+
+    Args:
+        audio: The audio to analyze.
+        offset_db: Added to the quiet-floor estimate (higher = more
+            aggressive silence detection).
+
+    Returns:
+        A threshold in dBFS (negative float).
+    """
+    chunk_ms = 1000
+    total_ms = len(audio)
+    if total_ms == 0:
+        return -40.0
+
+    # Collect dBFS of each 1-second chunk
+    levels: list[float] = []
+    for start in range(0, total_ms, chunk_ms):
+        chunk = audio[start : start + chunk_ms]
+        if len(chunk) < 100:  # skip tiny trailing chunk
+            continue
+        dbfs = chunk.dBFS
+        if math.isfinite(dbfs):
+            levels.append(dbfs)
+
+    if not levels:
+        return -40.0
+
+    levels.sort()
+
+    # 10th percentile = the "silence floor"
+    idx = min(int(len(levels) * 0.10), len(levels) - 1)
+    silence_floor = levels[idx]
+
+    # Mean of all levels (for user info)
+    mean_level = sum(levels) / len(levels)
+
+    threshold = silence_floor + offset_db
+    print(f"  Auto-threshold: silence floor={silence_floor:.1f}dBFS, "
+          f"mean={mean_level:.1f}dBFS -> threshold={threshold:.1f}dBFS")
+    return threshold
+
+
 def detect_silence(config: dict) -> list[dict]:
     """
     Main entry point for Stage 1. Called by pipeline.py.
@@ -119,19 +169,30 @@ def detect_silence(config: dict) -> list[dict]:
     Loads audio from config["input_audio"], detects silence using
     parameters from config["silence"], saves segments.json, and
     returns the segment list as dicts.
+
+    The threshold_dbfs setting supports:
+      - "auto" (default): automatically computed from audio levels
+      - A numeric value: used directly as the silence threshold
     """
     audio_path = config["input_audio"]
     silence_cfg = config.get("silence", {})
 
-    threshold_dbfs = silence_cfg.get("threshold_dbfs", -40)
+    threshold_raw = silence_cfg.get("threshold_dbfs", "auto")
     min_silence_ms = silence_cfg.get("min_silence_duration_ms", 800)
     min_segment_ms = silence_cfg.get("min_segment_duration_ms", 500)
 
     print(f"  Loading audio: {audio_path}")
     audio = AudioSegment.from_file(audio_path)
     print(f"  Duration: {len(audio) / 1000:.1f}s ({len(audio)}ms)")
+
+    # Resolve threshold: "auto" or numeric
+    if isinstance(threshold_raw, str) and threshold_raw.strip().lower() == "auto":
+        threshold_dbfs = compute_auto_threshold(audio)
+    else:
+        threshold_dbfs = float(threshold_raw)
+
     print(
-        f"  Params: threshold={threshold_dbfs}dBFS, "
+        f"  Params: threshold={threshold_dbfs:.1f}dBFS, "
         f"min_silence={min_silence_ms}ms, min_segment={min_segment_ms}ms"
     )
 

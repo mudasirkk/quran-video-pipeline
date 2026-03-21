@@ -222,8 +222,12 @@
             })
             .then(function (r) { return r.json(); })
             .then(function () {
-                btn.textContent = "Theme applied! Pipeline continuing...";
-                document.body.style.opacity = "0.6";
+                document.body.innerHTML =
+                    '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;background:#1a1a2e;color:#e0e0e0;font-family:sans-serif;">' +
+                    '<h1 style="font-size:2.5rem;margin-bottom:0.5rem;">Theme Applied</h1>' +
+                    '<p style="font-size:1.1rem;color:#aaa;">The pipeline is continuing. You can close this tab.</p>' +
+                    '</div>';
+                setTimeout(function () { window.close(); }, 3000);
             })
             .catch(function (err) {
                 btn.disabled = false;

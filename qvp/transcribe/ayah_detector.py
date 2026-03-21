@@ -603,14 +603,14 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
     print("  Detecting ayah boundaries...")
 
     recitation_segments = _extract_recitation_segments(classified)
-    print(f"  → {len(recitation_segments)} recitation segments to process")
+    print(f"  -> {len(recitation_segments)} recitation segments to process")
 
     # Filter out Al-Fatiha segments
     surah_segments = _filter_non_fatiha_recitations(recitation_segments)
-    print(f"  → {len(surah_segments)} non-Fatiha segments")
+    print(f"  -> {len(surah_segments)} non-Fatiha segments")
 
     if not surah_segments:
-        print("  → No surah recitation segments found")
+        print("  -> No surah recitation segments found")
         return []
 
     # Determine detection mode
@@ -620,7 +620,7 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
     if surah_detection == "manual":
         # Manual: use config-specified surah ranges
         manual_surahs = _parse_manual_surahs(config)
-        print(f"  → Manual mode: {len(manual_surahs)} surah ranges specified")
+        print(f"  -> Manual mode: {len(manual_surahs)} surah ranges specified")
 
         for spec in manual_surahs:
             surah_num = spec["surah"]
@@ -632,14 +632,14 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
             all_boundaries.extend(boundaries)
     else:
         # Auto: identify surah from text content
-        print("  → Auto-detecting surahs...")
+        print("  -> Auto-detecting surahs...")
         matches = auto_detect_surah(surah_segments)
 
         if matches:
             best_surah, best_ayah, best_conf = matches[0]
             surah_name = _get_surah_name(best_surah)
             print(
-                f"  → Best match: Surah {best_surah} ({surah_name}), "
+                f"  -> Best match: Surah {best_surah} ({surah_name}), "
                 f"ayah {best_ayah}, confidence {best_conf:.2f}"
             )
 
@@ -648,22 +648,22 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
             )
             all_boundaries.extend(boundaries)
         else:
-            print("  → Could not auto-detect surah")
+            print("  -> Could not auto-detect surah")
 
     boundary_dicts = [b.to_dict() for b in all_boundaries]
 
     # Summary
-    print(f"  → Detected {len(boundary_dicts)} ayah boundaries")
+    print(f"  -> Detected {len(boundary_dicts)} ayah boundaries")
     low_conf = sum(1 for b in all_boundaries if b.confidence < LOW_CONFIDENCE)
     if low_conf:
-        print(f"  → {low_conf} boundaries with low confidence (< {LOW_CONFIDENCE})")
+        print(f"  -> {low_conf} boundaries with low confidence (< {LOW_CONFIDENCE})")
 
     for b in all_boundaries:
         duration_s = (b.end_ms - b.start_ms) / 1000
-        flag = " ⚠" if b.confidence < LOW_CONFIDENCE else ""
+        flag = " [!]" if b.confidence < LOW_CONFIDENCE else ""
         print(
             f"    {b.surah}:{b.ayah} "
-            f"({b.start_ms}ms–{b.end_ms}ms, {duration_s:.1f}s) "
+            f"({b.start_ms}ms-{b.end_ms}ms, {duration_s:.1f}s) "
             f"conf={b.confidence:.2f}{flag}"
         )
 
@@ -673,6 +673,6 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
     output_path = os.path.join(output_dir, "ayah_boundaries.json")
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(boundary_dicts, f, indent=2, ensure_ascii=False)
-    print(f"  → Saved: {output_path}")
+    print(f"  -> Saved: {output_path}")
 
     return boundary_dicts

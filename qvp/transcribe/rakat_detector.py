@@ -189,6 +189,6 @@ def detect_rakat_boundaries(classified: list[dict]) -> list[dict]:
 
     for b in boundaries:
         duration_s = (b.end_ms - b.start_ms) / 1000
-        print(f"    Rakat {b.rakat}: {b.start_ms}ms–{b.end_ms}ms ({duration_s:.1f}s)")
+        print(f"    Rakat {b.rakat}: {b.start_ms}ms-{b.end_ms}ms ({duration_s:.1f}s)")
 
     return boundary_dicts

@@ -80,7 +80,23 @@ except Exception:
     sys.exit(1)
 
 customtkinter.set_appearance_mode("dark")
-customtkinter.set_default_color_theme("blue")
+
+# Load saved theme from settings, falling back to "blue"
+_saved_theme = "blue"
+_settings_file = INSTALL_DIR / "data" / "settings.json"
+if _settings_file.exists():
+    try:
+        import json as _json
+        with open(_settings_file, "r", encoding="utf-8") as _fh:
+            _saved_settings = _json.load(_fh)
+        _saved_theme = _saved_settings.get("theme", "blue")
+    except Exception:
+        pass
+try:
+    customtkinter.set_default_color_theme(_saved_theme)
+except Exception:
+    logger.warning("Saved theme '%s' is invalid, falling back to 'blue'", _saved_theme)
+    customtkinter.set_default_color_theme("blue")
 
 
 # ---------------------------------------------------------------------------

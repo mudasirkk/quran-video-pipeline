@@ -264,9 +264,22 @@ class MainWindow(customtkinter.CTk):
         try:
             from views.settings import SettingsWindow  # type: ignore[import-not-found]
 
-            SettingsWindow(master=self, install_dir=self.install_dir)
+            dialog = SettingsWindow(master=self, install_dir=self.install_dir)
+            self.wait_window(dialog)
+            self._rebuild_ui()
         except ImportError:
             logger.error("Settings view not available", exc_info=True)
+
+    def _rebuild_ui(self) -> None:
+        """Destroy all child widgets and rebuild the UI.
+
+        Called after settings change so that the new color theme is
+        applied to every widget.
+        """
+        for child in self.winfo_children():
+            child.destroy()
+        self._build_ui()
+        self._refresh_projects()
 
     def _on_about(self) -> None:
         dialog = customtkinter.CTkToplevel(self)

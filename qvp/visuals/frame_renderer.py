@@ -902,7 +902,7 @@ def render_all_frames(
 
     ayahs = clean_timeline.get("ayahs", [])
     if not ayahs:
-        print("  No ayahs in timeline — nothing to render")
+        print("  No ayahs in timeline -- nothing to render")
         return []
 
     groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video)

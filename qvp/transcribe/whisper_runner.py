@@ -376,7 +376,7 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
         print(f"    [{i + 1}/{len(audio_segments)}] Segment {seg['id']} ({duration_s:.1f}s)")
         text, words = transcribe_audio_segment(model, full_audio, seg, language)
         if text:
-            print(f"      → {text[:80]}{'...' if len(text) > 80 else ''}")
+            print(f"      -> {text[:80]}{'...' if len(text) > 80 else ''}")
         transcriptions.append((text, words))
 
     # Classify all segments

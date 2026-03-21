@@ -56,6 +56,7 @@ class ProjectConfig:
     theme: str
     output_dir: str
     video_quality: str  # "fast", "balanced", "high"
+    review_port: int = 5050
 
 
 # ---------------------------------------------------------------------------
@@ -208,7 +209,7 @@ def build_config_yaml(project_config: ProjectConfig, output_path: str) -> str:
 
     # ---- Silence (keep template defaults) ----
     config.setdefault("silence", {
-        "threshold_dbfs": -40,
+        "threshold_dbfs": "auto",
         "min_silence_duration_ms": 800,
         "min_segment_duration_ms": 500,
     })
@@ -252,11 +253,10 @@ def build_config_yaml(project_config: ProjectConfig, output_path: str) -> str:
     config["output"].setdefault("audio_codec", "aac")
     config["output"].setdefault("audio_bitrate", "192k")
 
-    # ---- Review (keep template defaults) ----
-    config.setdefault("review", {
-        "mode": "block",
-        "port": 5050,
-    })
+    # ---- Review ----
+    config.setdefault("review", {})
+    config["review"]["mode"] = "block"
+    config["review"]["port"] = project_config.review_port
 
     # ---- Write ----
     try:

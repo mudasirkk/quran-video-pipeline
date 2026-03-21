@@ -317,6 +317,15 @@ class SettingsWindow(customtkinter.CTkToplevel):
         )
 
         self._save_settings()
+
+        # Apply the new color theme — requires restart for full effect
+        new_theme = self._theme_var.get()
+        try:
+            customtkinter.set_default_color_theme(new_theme)
+        except Exception as exc:
+            logger.warning("Failed to apply theme '%s': %s", new_theme, exc)
+        logger.info("Theme changed to '%s'.", new_theme)
+
         self.destroy()
 
     def _on_reset_setup(self) -> None:

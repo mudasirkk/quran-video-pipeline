@@ -252,13 +252,13 @@ def apply_effects(config: dict, segments: list[dict]) -> str:
     audio_path = config["input_audio"]
 
     if "audio_effects" not in config:
-        print("  No audio effects configured — skipping")
+        print("  No audio effects configured -- skipping")
         return audio_path
 
     effects_config = resolve_effects_config(config)
 
     if not _has_any_enabled(effects_config):
-        print("  All effects disabled — skipping audio processing")
+        print("  All effects disabled -- skipping audio processing")
         return audio_path
 
     output_dir = config.get("output", {}).get("directory", "output/")
@@ -281,7 +281,7 @@ def apply_effects(config: dict, segments: list[dict]) -> str:
             active.append(key)
     if effects_config.get("loudness", {}).get("enabled", True):
         active.append("loudness")
-    print(f"  Effects chain: {' → '.join(active)}")
+    print(f"  Effects chain: {' -> '.join(active)}")
 
     reciter = config.get("audio_effects", {}).get("reciter")
     if reciter and reciter != "universal":

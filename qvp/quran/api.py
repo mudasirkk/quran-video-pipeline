@@ -262,13 +262,13 @@ def initialize() -> None:
     for offline use.
     """
     if not cache_exists("quran-uthmani"):
-        print("  Downloading Quran text (Uthmani)…")
+        print("  Downloading Quran text (Uthmani)...")
         fetch_quran_uthmani()
 
     if not cache_exists("quran-index"):
-        print("  Building Quran index…")
+        print("  Building Quran index...")
         _get_index()
 
     if not cache_exists("en-sahih"):
-        print("  Downloading English translation…")
+        print("  Downloading English translation...")
         fetch_english_translation()

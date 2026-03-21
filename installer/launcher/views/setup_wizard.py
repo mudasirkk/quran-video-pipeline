@@ -124,7 +124,7 @@ class SetupWizard(customtkinter.CTk):
         # Save initial settings based on wizard choices
         settings = {
             "whisper_model": _DEFAULT_WHISPER_MODEL,
-            "default_theme": "blue",
+            "theme": "blue",
             "use_gpu": self.use_gpu.get(),
             "review_port": 5050,
         }
@@ -134,6 +134,13 @@ class SetupWizard(customtkinter.CTk):
             json.dump(settings, fh, indent=2, ensure_ascii=False)
 
         self.destroy()
+
+        # Apply the saved theme before creating the main window
+        theme = settings.get("theme", "blue")
+        try:
+            customtkinter.set_default_color_theme(theme)
+        except Exception:
+            pass
 
         # Launch main window in the same process
         from views.main_window import MainWindow
