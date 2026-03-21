@@ -15,6 +15,7 @@ and shuts down so the pipeline can continue.
 
 import json
 import os
+import socket
 import threading
 import time
 import webbrowser
@@ -30,6 +31,22 @@ _UI_DIR = Path(__file__).parent
 _TEMPLATE_DIR = _UI_DIR / "templates"
 _STATIC_DIR = _UI_DIR / "static"
 _THEMES_DIR = _UI_DIR.parent / "visuals" / "themes"
+
+
+def _find_free_port(preferred: int, max_attempts: int = 20) -> int:
+    """Return *preferred* if it's available, otherwise find the next free port."""
+    for offset in range(max_attempts):
+        port = preferred + offset
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.bind(("127.0.0.1", port))
+                return port
+        except OSError:
+            continue
+    # Fallback: let the OS pick
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 # ─── Shared state (one checkpoint at a time) ────────────────────────
@@ -79,7 +96,8 @@ def _list_themes() -> list[dict]:
 
 def _load_theme(name: str) -> dict:
     """Load a theme YAML by name (without .yaml extension)."""
-    path = _THEMES_DIR / f"{name}.yaml"
+    normalized = name.lower().replace(" ", "-")
+    path = _THEMES_DIR / f"{normalized}.yaml"
     if not path.is_file():
         return {}
     with open(path, "r", encoding="utf-8") as f:
@@ -186,13 +204,13 @@ def _create_app() -> Flask:
         theme = payload.get("theme", {})
 
         try:
-            from qvp.visuals.frame_renderer import render_ayah_frame, load_theme
+            from qvp.visuals.frame_renderer import render_ayah_frame, get_default_theme
             from qvp.visuals.layout import LayoutResult
 
             # Use a sample ayah for preview
             sample_words = _get_sample_words()
-            # Merge the submitted theme onto a base theme
-            base = load_theme(None)  # default theme
+            # Merge the submitted theme onto the default base theme
+            base = get_default_theme()
             merged = _deep_merge(base, theme)
 
             # Render a frame at the midpoint of the first word
@@ -205,10 +223,10 @@ def _create_app() -> Flask:
                 words=sample_words,
                 current_time_ms=mid_ms,
                 theme=merged,
-                surah=2,
-                ayah=255,
+                surah_name="\u0627\u0644\u0628\u0642\u0631\u0629",
+                ayah_num=255,
                 total_ayahs=286,
-                current_ayah_idx=254,
+                overall_progress=0.89,
             )
 
             buf = BytesIO()
@@ -282,7 +300,10 @@ def run_checkpoint(checkpoint_type: str, config: dict, data, extra=None):
 
     _state.reset(checkpoint_type, config, data, extra)
 
-    port = config.get("review", {}).get("port", 5050)
+    preferred_port = config.get("review", {}).get("port", 5050)
+    port = _find_free_port(preferred_port)
+    if port != preferred_port:
+        print(f"  Port {preferred_port} is in use, using {port} instead")
     app = _create_app()
 
     # Run Flask in a daemon thread so we can block the main thread
@@ -321,7 +342,10 @@ def run_theme_editor(config: dict):
     """
     _state.reset("theme", config, None, None)
 
-    port = config.get("review", {}).get("port", 5050)
+    preferred_port = config.get("review", {}).get("port", 5050)
+    port = _find_free_port(preferred_port)
+    if port != preferred_port:
+        print(f"  Port {preferred_port} is in use, using {port} instead")
     app = _create_app()
 
     url = f"http://127.0.0.1:{port}"

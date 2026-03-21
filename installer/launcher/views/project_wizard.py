@@ -8,6 +8,7 @@ and launches the :class:`~views.pipeline_runner.PipelineRunner`.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime
@@ -270,6 +271,18 @@ class ProjectWizard(customtkinter.CTkToplevel):
             if isinstance(surahs_manual, dict) and not surahs_manual:
                 surahs_manual = None
 
+            # Load review port from launcher settings
+            review_port = 5050
+            settings_path = self.install_dir / "data" / "settings.json"
+            if settings_path.exists():
+                try:
+                    import json
+                    with open(settings_path, "r", encoding="utf-8") as fh:
+                        saved = json.load(fh)
+                    review_port = int(saved.get("review_port", 5050))
+                except Exception:
+                    pass
+
             project_config = ProjectConfig(
                 project_name=self.data["project_name"],
                 audio_path=self.data["audio_path"],
@@ -282,11 +295,27 @@ class ProjectWizard(customtkinter.CTkToplevel):
                 theme=self.data.get("theme", "midnight-navy"),
                 output_dir=self.data.get("output_dir", str(project_dir / "output")),
                 video_quality=self.data.get("video_preset", "balanced"),
+                review_port=review_port,
             )
             config_path = build_config_yaml(
                 project_config, str(project_dir / "config.yaml")
             )
             logger.info("Config written to %s", config_path)
+
+            # If the user customized a theme in the browser, save it
+            custom_theme = self.data.get("_custom_theme_data")
+            if isinstance(custom_theme, dict) and custom_theme:
+                try:
+                    import sys as _sys
+                    pipeline_dir = str(self.install_dir / "app" / "pipeline")
+                    if pipeline_dir not in _sys.path:
+                        _sys.path.insert(0, pipeline_dir)
+                    from qvp.ui.server import _save_custom_theme
+                    saved_name = _save_custom_theme(custom_theme)
+                    logger.info("Custom theme saved as: %s", saved_name)
+                except Exception as exc:
+                    logger.warning("Could not save custom theme: %s", exc)
+
         except Exception as exc:
             logger.error("Failed to build config: %s", exc, exc_info=True)
             _show_error(self, f"Failed to create config:\n{exc}")
@@ -980,8 +1009,74 @@ class _StepTheme(customtkinter.CTkFrame):
                     self._theme_cards[i].configure(border_color="gray40", border_width=2)
 
     def _open_theme_editor(self) -> None:
+        import json
+        import sys
+        import threading
         import webbrowser
-        webbrowser.open("http://localhost:5050/theme-editor")
+
+        port = 5050
+        settings_path = self.wizard.install_dir / "data" / "settings.json"
+        if settings_path.exists():
+            try:
+                with open(settings_path, "r", encoding="utf-8") as fh:
+                    port = int(json.load(fh).get("review_port", 5050))
+            except Exception:
+                pass
+
+        # Add pipeline package to sys.path so we can import the server directly
+        pipeline_dir = str(self.wizard.install_dir / "app" / "pipeline")
+        if pipeline_dir not in sys.path:
+            sys.path.insert(0, pipeline_dir)
+
+        try:
+            from qvp.ui.server import _create_app, _state, _find_free_port
+
+            actual_port = _find_free_port(port)
+            current_theme = self._selected_theme.get() or "midnight-navy"
+            config = {"review": {"port": actual_port}, "visuals": {"theme": current_theme}}
+            _state.reset("theme", config, None, None)
+            app = _create_app()
+
+            # Run Flask in a daemon thread so it doesn't block the UI
+            def _run_server():
+                app.run(host="127.0.0.1", port=actual_port, debug=False, use_reloader=False)
+
+            threading.Thread(target=_run_server, daemon=True).start()
+
+            # Open browser after a brief delay
+            def _open_browser():
+                import time
+                time.sleep(1.5)
+                webbrowser.open(f"http://127.0.0.1:{actual_port}")
+
+            threading.Thread(target=_open_browser, daemon=True).start()
+
+            # Watch for browser submit and auto-advance
+            def _wait_for_submit():
+                _state.submitted.wait()
+                # Grab the customized theme data from the browser
+                result = _state.result
+                if isinstance(result, dict):
+                    # Save custom theme name or full theme object
+                    theme_name = result.get("_filename", result.get("name", current_theme))
+                    self.after(0, self._apply_browser_theme, theme_name, result)
+                else:
+                    self.after(0, self._on_next)
+
+            threading.Thread(target=_wait_for_submit, daemon=True).start()
+
+        except Exception as exc:
+            logger.error("Failed to start theme editor: %s", exc)
+
+    def _apply_browser_theme(self, theme_name, theme_data):
+        """Called when the user submits a theme from the browser editor."""
+        # Update the wizard data with the customized theme
+        self.wizard.data["theme"] = theme_name
+        self.wizard.data["_custom_theme_data"] = theme_data
+        self._selected_theme.set(theme_name)
+        self._update_selection()
+        # Auto-advance to the next step
+        self.wizard.next_step()
 
     def _on_next(self) -> None:
         self.wizard.data["theme"] = self._selected_theme.get()
@@ -1091,12 +1186,23 @@ class _StepOutput(customtkinter.CTkFrame):
             name = self.wizard._generate_project_name()
             self._name_var.set(name)
 
-        # Set default output dir
+        # Set default output dir — prefer saved setting, fall back to project/output
         if not self._output_var.get().strip():
-            name = self._name_var.get().strip() or "project"
-            default_out = str(
-                self.wizard.projects_dir / name / "output"
-            )
+            settings_path = self.wizard.install_dir / "data" / "settings.json"
+            saved_output = ""
+            if settings_path.exists():
+                try:
+                    with open(settings_path, "r", encoding="utf-8") as fh:
+                        saved_output = json.load(fh).get("output_dir", "")
+                except Exception:
+                    pass
+            if saved_output:
+                default_out = saved_output
+            else:
+                name = self._name_var.get().strip() or "project"
+                default_out = str(
+                    self.wizard.projects_dir / name / "output"
+                )
             self._output_var.set(default_out)
 
         self._update_summary()

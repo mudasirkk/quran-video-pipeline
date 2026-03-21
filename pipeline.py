@@ -16,6 +16,14 @@ import yaml
 import sys
 import os
 
+# Force UTF-8 stdout/stderr so Arabic text and Unicode symbols print correctly
+# on Windows consoles that default to cp1252.  Preserve line buffering so
+# output reaches the pipeline runner immediately when piped.
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+
 
 def load_config(path="config.yaml"):
     """Load and validate the pipeline configuration."""
@@ -26,8 +34,31 @@ def load_config(path="config.yaml"):
         return yaml.safe_load(f)
 
 
+def _load_checkpoint(config, filename):
+    """Load a JSON checkpoint file from the output directory."""
+    import json
+    output_dir = config.get("output", {}).get("directory", "output/")
+    path = os.path.join(output_dir, filename)
+    if not os.path.exists(path):
+        print(f"  ERROR: Cannot resume -- {path} not found. Run earlier stages first.")
+        sys.exit(1)
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    print(f"  Loaded checkpoint: {path} ({len(data)} items)")
+    return data
+
+
 def run_pipeline(config, start_stage=1):
     """Execute the full pipeline, stage by stage."""
+
+    # Pre-declare cross-stage variables
+    segments = None
+    processed_audio = None
+    classified = None
+    rakat_boundaries = None
+    clean_timeline = None
+    theme = None
+    frame_dirs = None
 
     # ── Stage 1: Silence Detection ──────────────────────────
     if start_stage <= 1:
@@ -36,7 +67,7 @@ def run_pipeline(config, start_stage=1):
         print("=" * 60)
         from qvp.audio.silence import detect_silence
         segments = detect_silence(config)
-        print(f"  → Found {len(segments)} segments")
+        print(f"  -> Found {len(segments)} segments")
 
     # ── Stage 1.5: Audio Effects ────────────────────────────
     if start_stage <= 1:
@@ -51,13 +82,18 @@ def run_pipeline(config, start_stage=1):
         print("\n" + "=" * 60)
         print("  Stage 2: Classify Segments (Recitation / Takbeer / Silence)")
         print("=" * 60)
+        if segments is None:
+            segments = _load_checkpoint(config, "segments.json")
+        if processed_audio is None:
+            # Use the original audio if effects weren't run this session
+            processed_audio = config["input_audio"]
         from qvp.transcribe.whisper_runner import transcribe_segments
         from qvp.transcribe.rakat_detector import detect_rakat_boundaries
         classified = transcribe_segments(config, segments)
         rakat_boundaries = detect_rakat_boundaries(classified)
 
         # ── Checkpoint 1: Review ────────────────────────────
-        print("\n  ⏸  Opening browser for segment review (Checkpoint 1)...")
+        print("\n  [PAUSE] Opening browser for segment review (Checkpoint 1)...")
         from qvp.ui.server import run_checkpoint
         classified = run_checkpoint("segments", config, classified, rakat_boundaries)
 
@@ -66,15 +102,37 @@ def run_pipeline(config, start_stage=1):
         print("\n" + "=" * 60)
         print("  Stage 3: Ayah Detection & Word-Level Alignment")
         print("=" * 60)
+        if classified is None:
+            classified = _load_checkpoint(config, "classified_segments.json")
         from qvp.transcribe.ayah_detector import detect_ayahs
         from qvp.transcribe.word_aligner import align_words
-        from qvp.transcribe.mistake_tracker import build_clean_timeline
+        from qvp.transcribe.mistake_tracker import build_visual_timeline
+        import pyquran as pq
         ayahs = detect_ayahs(config, classified)
-        word_timeline = align_words(config, ayahs)
-        clean_timeline = build_clean_timeline(word_timeline)
+
+        ayah_timelines = []
+        for boundary in ayahs:
+            surah = boundary["surah"]
+            ayah_num = boundary["ayah"]
+            whisper_words = boundary.get("words", [])
+            canonical_words = pq.quran.get_verse(surah, ayah_num).split()
+            aligned = align_words(whisper_words, canonical_words)
+            aligned_dicts = [aw.to_dict() for aw in aligned]
+            timeline = build_visual_timeline(
+                aligned_dicts, whisper_words, surah, ayah_num
+            )
+            # Enrich with fields that render_all_frames expects
+            timeline["surah"] = surah
+            timeline["ayah"] = ayah_num
+            timeline["start_ms"] = boundary["start_ms"]
+            timeline["end_ms"] = boundary["end_ms"]
+            ayah_timelines.append(timeline)
+        clean_timeline = {"ayahs": ayah_timelines}
 
         # ── Checkpoint 2: Review ────────────────────────────
-        print("\n  ⏸  Opening browser for ayah review (Checkpoint 2)...")
+        print("\n  [PAUSE] Opening browser for ayah review (Checkpoint 2)...")
+        if "run_checkpoint" not in dir():
+            from qvp.ui.server import run_checkpoint
         clean_timeline = run_checkpoint("ayahs", config, clean_timeline)
 
     # ── Checkpoint 3: Theme Selection ───────────────────────
@@ -82,6 +140,10 @@ def run_pipeline(config, start_stage=1):
         print("\n" + "=" * 60)
         print("  Theme Selection & Customization")
         print("=" * 60)
+        if clean_timeline is None:
+            clean_timeline = _load_checkpoint(config, "clean_timeline.json")
+        if "run_checkpoint" not in dir():
+            from qvp.ui.server import run_checkpoint
         theme = run_checkpoint("theme", config, clean_timeline)
 
     # ── Stage 4: Generate Visual Frames ─────────────────────
@@ -97,14 +159,21 @@ def run_pipeline(config, start_stage=1):
         print("\n" + "=" * 60)
         print("  Stage 5: Composing Final Videos")
         print("=" * 60)
+        if frame_dirs is None:
+            print("  ERROR: Cannot resume Stage 5 -- frame data not available. Run from Stage 4.")
+            sys.exit(1)
+        if processed_audio is None:
+            processed_audio = config["input_audio"]
+        if rakat_boundaries is None:
+            rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
         from qvp.compose.assembler import compose_videos
         output_files = compose_videos(config, frame_dirs, processed_audio, rakat_boundaries)
 
         print("\n" + "=" * 60)
-        print("  ✓ Pipeline Complete!")
+        print("  [OK] Pipeline Complete!")
         print("=" * 60)
         for f in output_files:
-            print(f"  → {f}")
+            print(f"  -> {f}")
         print("")
 
 

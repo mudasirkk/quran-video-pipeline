@@ -72,6 +72,7 @@ class PipelineRunner(customtkinter.CTkToplevel):
         self.minsize(640, 420)
         self._centre_window()
         self.transient(master)
+        self.grab_set()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         self._build_ui()
@@ -194,6 +195,8 @@ class PipelineRunner(customtkinter.CTkToplevel):
         pipeline_py = str(self.install_dir / "app" / "pipeline" / "pipeline.py")
 
         env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONUNBUFFERED"] = "1"
         env["QVP_QURAN_DATA_DIR"] = str(self.install_dir / "data" / "quran")
         env["QVP_FONTS_DIR"] = str(self.install_dir / "app" / "fonts")
         env["HF_HOME"] = str(self.install_dir / "data" / "models")
@@ -209,7 +212,6 @@ class PipelineRunner(customtkinter.CTkToplevel):
         self._log(f"Config: {self.config_path}\n")
 
         self._start_time = time.time()
-        self._update_timer()
 
         try:
             self._process = subprocess.Popen(
@@ -217,6 +219,8 @@ class PipelineRunner(customtkinter.CTkToplevel):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
                 cwd=str(self.project_dir),
                 env=env,
@@ -226,6 +230,9 @@ class PipelineRunner(customtkinter.CTkToplevel):
             self._log(f"ERROR: Failed to start pipeline: {exc}")
             self._show_error()
             return
+
+        # Start timer after process is created so the poll() check works
+        self._update_timer()
 
         self._reader_thread = threading.Thread(
             target=self._read_output, daemon=True
@@ -425,8 +432,9 @@ class PipelineRunner(customtkinter.CTkToplevel):
 # ═══════════════════════════════════════════════════════════════════════════
 def _ask_cancel(parent: Any) -> bool:
     """Show an 'Are you sure?' dialog. Returns True if user confirms."""
-    dialog = customtkinter.CTkInputDialog(
-        text="Type 'yes' to cancel the pipeline:",
-        title="Cancel Pipeline?",
+    from tkinter import messagebox
+    return messagebox.askyesno(
+        "Cancel Pipeline?",
+        "Are you sure you want to cancel the pipeline?",
+        parent=parent,
     )
-    return (dialog.get_input() or "").strip().lower() == "yes"
