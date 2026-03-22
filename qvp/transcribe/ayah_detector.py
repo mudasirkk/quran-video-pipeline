@@ -55,6 +55,12 @@ MAX_CONSECUTIVE_MISSES = 8
 # Maximum consecutive ayahs a single segment can span (for multi-ayah detection)
 MAX_MULTI_AYAH_SPAN = 10
 
+# Very short ayahs (like الم, حم, يس, etc.) are false-positive magnets
+# because almost any text fuzzy-matches a 3-character string.
+# Require the segment to be at most this many times longer than the ayah.
+SHORT_AYAH_THRESHOLD = 10  # normalized chars below which an ayah is "short"
+SHORT_AYAH_MAX_LENGTH_RATIO = 3  # segment must be <= 3x the ayah length
+
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
 
@@ -179,9 +185,12 @@ def _partial_similarity(whisper_text: str, ayah_text: str) -> float:
     """
     Compute how well the whisper_text matches a portion or all of ayah_text.
 
-    Handles the case where Whisper text may be a subset of the ayah
-    (partial recitation within a segment) or the ayah may be short
-    and contained within a longer Whisper segment.
+    Handles both directions:
+    - Ayah shorter than Whisper text: slide the ayah across the whisper text
+      to find the best window match (e.g., a short ayah inside a long segment).
+    - Whisper shorter than ayah text: slide the whisper text across the ayah
+      to find the best window match (e.g., a segment containing only part of
+      a long ayah like Al-Baqarah 2:2).
 
     Returns:
         Similarity score 0.0–1.0.
@@ -197,9 +206,8 @@ def _partial_similarity(whisper_text: str, ayah_text: str) -> float:
     # Full comparison
     full_ratio = Levenshtein.ratio(norm_w, norm_a)
 
-    # If the ayah is short, check if it's contained in the whisper text
     if len(norm_a) <= len(norm_w):
-        # Sliding window: check if ayah text is a substring match
+        # Ayah is shorter — slide ayah across whisper text
         best_window = full_ratio
         window_len = len(norm_a)
         for i in range(len(norm_w) - window_len + 1):
@@ -208,8 +216,17 @@ def _partial_similarity(whisper_text: str, ayah_text: str) -> float:
             if r > best_window:
                 best_window = r
         return best_window
-
-    return full_ratio
+    else:
+        # Whisper text is shorter — slide whisper across ayah text
+        # This handles segments that contain only a portion of a long ayah
+        best_window = full_ratio
+        window_len = len(norm_w)
+        for i in range(len(norm_a) - window_len + 1):
+            window = norm_a[i : i + window_len]
+            r = Levenshtein.ratio(norm_w, window)
+            if r > best_window:
+                best_window = r
+        return best_window
 
 
 def match_ayah(
@@ -238,9 +255,21 @@ def match_ayah(
 
     best_ayah = 0
     best_score = 0.0
+    norm_whisper = _normalize_arabic(whisper_text)
 
     for ayah_num in range(start_ayah, end_ayah + 1):
         ayah_text = _get_ayah_text(surah_num, ayah_num)
+        norm_ayah = _normalize_arabic(ayah_text)
+
+        # Guard against false positives from very short ayahs (e.g. الم, حم, يس).
+        # A 3-character ayah will fuzzy-match almost any text, so require
+        # the segment text to be comparably short.
+        if (
+            len(norm_ayah) < SHORT_AYAH_THRESHOLD
+            and len(norm_whisper) > len(norm_ayah) * SHORT_AYAH_MAX_LENGTH_RATIO
+        ):
+            continue  # skip — segment too long to reliably match this short ayah
+
         score = _partial_similarity(whisper_text, ayah_text)
         if score > best_score:
             best_score = score
@@ -385,7 +414,8 @@ def detect_ayahs_in_segments(
                 seg_id, best_score, best_ayah, consecutive_misses,
                 MAX_CONSECUTIVE_MISSES,
             )
-            print(f"    [skip] seg {seg_id}: no match (best={best_score:.2f} for ayah {best_ayah})")
+            snippet = seg_text[:60].replace("\n", " ")
+            print(f"    [skip] seg {seg_id}: no match (best={best_score:.2f} for ayah {best_ayah}) '{snippet}...'")
             if consecutive_misses >= MAX_CONSECUTIVE_MISSES:
                 logger.debug("Stopping: %d consecutive misses reached", MAX_CONSECUTIVE_MISSES)
                 print(f"  -> Stopping: {MAX_CONSECUTIVE_MISSES} consecutive misses")
