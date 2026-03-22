@@ -9,6 +9,7 @@ Output: list of classified segments with {id, start_ms, end_ms, type, text, keep
 
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 
@@ -183,9 +184,19 @@ def classify_segment(
         seg_type = "tashahhud"
         keep = False
     else:
-        # Default: recitation (Quran text matching happens in Stage 3)
-        seg_type = "recitation"
-        keep = True
+        # Check if text is predominantly Arabic (Arabic Unicode range U+0600-U+06FF)
+        arabic_chars = len(re.findall(r'[\u0600-\u06FF]', stripped))
+        total_alpha = len(re.findall(r'[a-zA-Z\u0600-\u06FF]', stripped))
+        arabic_ratio = arabic_chars / max(total_alpha, 1)
+
+        if arabic_ratio < 0.5:
+            # Non-Arabic speech (sermons, announcements, etc.)
+            seg_type = "speech"
+            keep = False
+        else:
+            # Default: recitation (Quran text matching happens in Stage 3)
+            seg_type = "recitation"
+            keep = True
 
     return ClassifiedSegment(
         id=seg_id,

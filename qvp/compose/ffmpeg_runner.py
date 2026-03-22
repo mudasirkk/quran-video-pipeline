@@ -23,19 +23,42 @@ logger = logging.getLogger(__name__)
 
 def check_ffmpeg() -> str:
     """
-    Verify that ffmpeg is available on PATH.
+    Verify that ffmpeg is available on PATH and actually runs.
 
     Returns:
         Path to the ffmpeg executable.
 
     Raises:
         FileNotFoundError: If ffmpeg is not installed or not on PATH.
+        RuntimeError: If ffmpeg is found but fails to execute (e.g. missing DLLs).
     """
     ffmpeg_path = shutil.which("ffmpeg")
     if ffmpeg_path is None:
         raise FileNotFoundError(
             "ffmpeg not found in PATH. Install it from https://ffmpeg.org/download.html"
         )
+
+    # Verify the binary actually runs (catches DLL-not-found errors).
+    try:
+        result = subprocess.run(
+            [ffmpeg_path, "-version"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"FFmpeg found at {ffmpeg_path} but exited with code "
+                f"{result.returncode}. stderr: {result.stderr}"
+            )
+    except OSError as exc:
+        # 0xC0000135 = STATUS_DLL_NOT_FOUND (3221225781 unsigned)
+        raise RuntimeError(
+            f"FFmpeg found at {ffmpeg_path} but failed to run - DLL "
+            f"dependencies may be missing. Delete ffmpeg.exe and re-run "
+            f"setup to download the static build. ({exc})"
+        ) from exc
+
     return ffmpeg_path
 
 

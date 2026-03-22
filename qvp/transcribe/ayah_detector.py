@@ -18,8 +18,11 @@ Output: list of ayah boundary dicts with {surah, ayah, start_ms, end_ms,
 """
 
 import json
+import logging
 import os
 from dataclasses import dataclass, field
+
+logger = logging.getLogger(__name__)
 
 
 # ─── Constants ──────────────────────────────────────────────────────
@@ -47,7 +50,7 @@ MAX_BROAD_GAP = 20
 MIN_BROAD_MATCH_RATIO = 0.60
 
 # Stop processing after this many consecutive unmatched segments
-MAX_CONSECUTIVE_MISSES = 3
+MAX_CONSECUTIVE_MISSES = 8
 
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
@@ -282,11 +285,20 @@ def identify_surah(
 
 def _extract_recitation_segments(classified: list[dict]) -> list[dict]:
     """Filter to only recitation segments that should be kept."""
-    return [
+    kept = [
         seg
         for seg in classified
         if seg.get("type") == "recitation" and seg.get("keep", False)
     ]
+    skipped = sum(
+        1 for seg in classified
+        if seg.get("type") == "recitation" and not seg.get("keep", False)
+    )
+    logger.debug(
+        "Recitation segments: %d kept, %d skipped (keep=False)",
+        len(kept), skipped,
+    )
+    return kept
 
 
 def _get_segment_text(segment: dict) -> str:
@@ -365,13 +377,23 @@ def detect_ayahs_in_segments(
 
         if best_score < MIN_BROAD_MATCH_RATIO:
             consecutive_misses += 1
+            logger.debug(
+                "Seg %d: no match (best=%.3f for ayah %d, misses=%d/%d)",
+                seg_id, best_score, best_ayah, consecutive_misses,
+                MAX_CONSECUTIVE_MISSES,
+            )
             print(f"    [skip] seg {seg_id}: no match (best={best_score:.2f} for ayah {best_ayah})")
             if consecutive_misses >= MAX_CONSECUTIVE_MISSES:
+                logger.debug("Stopping: %d consecutive misses reached", MAX_CONSECUTIVE_MISSES)
                 print(f"  -> Stopping: {MAX_CONSECUTIVE_MISSES} consecutive misses")
                 break
             continue
 
         consecutive_misses = 0  # reset on successful match
+        logger.debug(
+            "Seg %d: matched ayah %d (score=%.3f)",
+            seg_id, best_ayah, best_score,
+        )
 
         # Check if this segment spans multiple ayahs
         multi_ayah = _detect_multi_ayah_segment(
@@ -431,7 +453,7 @@ def _detect_multi_ayah_segment(
     ayahs = [first_ayah]
     combined_text = first_text
 
-    for next_ayah in range(first_ayah + 1, min(first_ayah + 10, verse_count + 1)):
+    for next_ayah in range(first_ayah + 1, min(first_ayah + 30, verse_count + 1)):
         next_text = _get_ayah_text(surah_num, next_ayah)
         combined_text = combined_text + " " + next_text
         combined_score = _partial_similarity(seg_text, combined_text)
@@ -539,7 +561,14 @@ def auto_detect_surah(
         return []
 
     combined = " ".join(texts)
-    return identify_surah(combined)
+    logger.debug("auto_detect_surah combined text: '%.120s...'", combined)
+    matches = identify_surah(combined)
+    for surah, ayah, score in matches:
+        logger.debug(
+            "  candidate: surah %d (%s) ayah %d score=%.3f",
+            surah, _get_surah_name(surah), ayah, score,
+        )
+    return matches
 
 
 # ─── Manual surah configuration ────────────────────────────────────
@@ -592,12 +621,27 @@ def _filter_non_fatiha_recitations(
 
     Al-Fatiha is recited in every rakat and is handled separately by the
     rakat detector — we don't want to match it against surahs here.
+
+    A length guard prevents long segments from being misclassified as
+    Fatiha even if they contain overlapping phrases.
     """
-    return [
-        seg
-        for seg in recitation_segments
-        if not _is_fatiha_segment(_get_segment_text(seg))
-    ]
+    # Typical Fatiha is short — segments much longer than this are likely
+    # from other surahs that happen to share some phrases with Fatiha.
+    MAX_FATIHA_NORM_LEN = 200
+
+    result = []
+    for i, seg in enumerate(recitation_segments):
+        seg_text = _get_segment_text(seg)
+        norm_text = _normalize_arabic(seg_text)
+        if _is_fatiha_segment(seg_text) and len(norm_text) <= MAX_FATIHA_NORM_LEN:
+            snippet = seg_text[:60].replace("\n", " ")
+            logger.debug(
+                "Fatiha filter: removed segment %d (len=%d) — '%.60s...'",
+                i, len(norm_text), snippet,
+            )
+        else:
+            result.append(seg)
+    return result
 
 
 # ─── Entry point ────────────────────────────────────────────────────
@@ -664,6 +708,47 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
             boundaries = detect_ayahs_in_segments(
                 surah_segments, best_surah, best_ayah
             )
+
+            # Fallback re-detection: if the first candidate yielded very
+            # few boundaries despite many recitation segments, try the
+            # second-best candidate and keep whichever is better.
+            MIN_SEGMENTS_FOR_FALLBACK = 5
+            if (
+                len(boundaries) <= 1
+                and len(surah_segments) > MIN_SEGMENTS_FOR_FALLBACK
+                and len(matches) >= 2
+            ):
+                fallback_surah, fallback_ayah, fallback_conf = matches[1]
+                fb_name = _get_surah_name(fallback_surah)
+                logger.debug(
+                    "Fallback: first candidate yielded %d boundaries from "
+                    "%d segments — retrying with surah %d (%s) ayah %d "
+                    "(score=%.3f)",
+                    len(boundaries), len(surah_segments),
+                    fallback_surah, fb_name, fallback_ayah, fallback_conf,
+                )
+                print(
+                    f"  -> Fallback: retrying with Surah {fallback_surah} "
+                    f"({fb_name}), ayah {fallback_ayah}, "
+                    f"confidence {fallback_conf:.2f}"
+                )
+                fallback_boundaries = detect_ayahs_in_segments(
+                    surah_segments, fallback_surah, fallback_ayah
+                )
+                if len(fallback_boundaries) > len(boundaries):
+                    logger.debug(
+                        "Fallback accepted: %d boundaries (was %d)",
+                        len(fallback_boundaries), len(boundaries),
+                    )
+                    print(
+                        f"  -> Fallback accepted: {len(fallback_boundaries)} "
+                        f"boundaries (was {len(boundaries)})"
+                    )
+                    boundaries = fallback_boundaries
+                else:
+                    logger.debug("Fallback rejected: only %d boundaries",
+                                 len(fallback_boundaries))
+
             all_boundaries.extend(boundaries)
         else:
             print("  -> Could not auto-detect surah")

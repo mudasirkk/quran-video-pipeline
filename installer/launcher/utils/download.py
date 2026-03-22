@@ -49,7 +49,7 @@ _PROGRESS_INTERVAL = 0.25  # seconds between progress callbacks
 
 _FFMPEG_URL = (
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
-    "latest/ffmpeg-master-latest-win64-gpl-shared.zip"
+    "latest/ffmpeg-master-latest-win64-gpl.zip"
 )
 
 _QURAN_API_BASE = "https://api.alquran.cloud/v1"
@@ -164,11 +164,22 @@ def download_ffmpeg(
 
     ffmpeg_exe = dest / "ffmpeg.exe"
     ffprobe_exe = dest / "ffprobe.exe"
+    version_marker = dest / ".ffmpeg_version"
 
-    # Skip if already present.
-    if ffmpeg_exe.exists() and ffprobe_exe.exists():
+    # Skip if already present AND version marker matches (guards against
+    # stale downloads from the old shared build that are missing DLLs).
+    if ffmpeg_exe.exists() and ffprobe_exe.exists() and version_marker.exists():
         logger.info("FFmpeg already present at %s -- skipping download.", dest)
         return str(ffmpeg_exe)
+
+    # If the exe exists but the marker is missing, delete the old binaries
+    # so we get a clean re-download of the static build.
+    if ffmpeg_exe.exists() and not version_marker.exists():
+        logger.warning(
+            "FFmpeg present but version marker missing -- forcing re-download."
+        )
+        ffmpeg_exe.unlink(missing_ok=True)
+        ffprobe_exe.unlink(missing_ok=True)
 
     # Download to a temp file.
     zip_path = dest / "ffmpeg-download.zip"
@@ -202,9 +213,12 @@ def download_ffmpeg(
                 elif basename == "ffprobe.exe":
                     _extract_member_to(zf, member, ffprobe_exe)
                     extracted_ffprobe = True
-
-                if extracted_ffmpeg and extracted_ffprobe:
-                    break
+                elif basename.endswith(".dll"):
+                    # Defense-in-depth: extract DLLs alongside the exe
+                    # in case someone switches back to the shared build.
+                    dll_dest = dest / basename
+                    _extract_member_to(zf, member, dll_dest)
+                    logger.debug("Extracted DLL: %s", basename)
 
             if not extracted_ffmpeg:
                 raise DownloadError(
@@ -218,6 +232,8 @@ def download_ffmpeg(
     finally:
         zip_path.unlink(missing_ok=True)
 
+    # Write version marker so future runs know this is a valid download.
+    version_marker.write_text(_FFMPEG_URL, encoding="utf-8")
     logger.info("FFmpeg extracted to %s", dest)
     return str(ffmpeg_exe)
 
