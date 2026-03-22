@@ -154,6 +154,7 @@ class MainWindow(customtkinter.CTk):
             }
 
             # Try to read config.yaml for richer info
+            cfg: dict[str, Any] = {}
             if yaml is not None:
                 try:
                     with open(config_path, "r", encoding="utf-8") as fh:
@@ -163,7 +164,8 @@ class MainWindow(customtkinter.CTk):
                     pass
 
             # Check output folder for completion
-            output_dir = folder / "output"
+            raw_out = cfg.get("output", {}).get("directory", "output")
+            output_dir = Path(raw_out) if Path(raw_out).is_absolute() else folder / raw_out
             if output_dir.exists():
                 videos = list(output_dir.glob("*.mp4"))
                 info["video_count"] = len(videos)
@@ -226,12 +228,34 @@ class MainWindow(customtkinter.CTk):
     # ------------------------------------------------------------------
     # Actions
     # ------------------------------------------------------------------
+    @staticmethod
+    def _get_project_output_dir(project_path: Path, config_path: Path) -> Path:
+        """Read the output directory from a project's config.yaml."""
+        if yaml is not None:
+            try:
+                with open(config_path, "r", encoding="utf-8") as fh:
+                    cfg = yaml.safe_load(fh) or {}
+                raw = cfg.get("output", {}).get("directory", "output")
+                out = Path(raw)
+                if not out.is_absolute():
+                    out = project_path / out
+                return out
+            except Exception:
+                pass
+        return project_path / "output"
+
     def _open_project_output(self, proj: dict[str, Any]) -> None:
-        output_dir = proj["path"] / "output"
+        output_dir = self._get_project_output_dir(proj["path"], proj["config_path"])
         if output_dir.exists():
             os.startfile(str(output_dir))  # type: ignore[attr-defined]  # Windows only
         else:
-            logger.warning("Output directory does not exist: %s", output_dir)
+            from tkinter import messagebox
+
+            messagebox.showwarning(
+                "Output Not Found",
+                f"Output directory does not exist:\n{output_dir}",
+                parent=self,
+            )
 
     def _rerun_project(self, proj: dict[str, Any]) -> None:
         try:

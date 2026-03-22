@@ -87,6 +87,24 @@ class PipelineRunner(customtkinter.CTkToplevel):
         y = (self.winfo_screenheight() - self.HEIGHT) // 2
         self.geometry(f"+{x}+{y}")
 
+    def _get_output_dir(self) -> Path:
+        """Read the actual output directory from the project's config.yaml.
+
+        Falls back to ``project_dir / "output"`` if the config cannot be read.
+        """
+        try:
+            import yaml
+
+            with open(self.config_path, "r", encoding="utf-8") as fh:
+                cfg = yaml.safe_load(fh) or {}
+            raw = cfg.get("output", {}).get("directory", "output")
+            out = Path(raw)
+            if not out.is_absolute():
+                out = self.project_dir / out
+            return out
+        except Exception:
+            return self.project_dir / "output"
+
     def _build_ui(self) -> None:
         container = customtkinter.CTkFrame(self, fg_color="transparent")
         container.pack(fill="both", expand=True, padx=20, pady=15)
@@ -380,7 +398,7 @@ class PipelineRunner(customtkinter.CTkToplevel):
         self._cancel_btn.configure(text="Close", command=self.destroy)
 
         # Check if output dir has any files anyway
-        output_dir = self.project_dir / "output"
+        output_dir = self._get_output_dir()
         if output_dir.exists() and any(output_dir.glob("*.mp4")):
             self._open_btn.configure(state="normal")
 
@@ -408,11 +426,17 @@ class PipelineRunner(customtkinter.CTkToplevel):
             self.destroy()
 
     def _on_open_output(self) -> None:
-        output_dir = self.project_dir / "output"
+        output_dir = self._get_output_dir()
         if output_dir.exists():
             os.startfile(str(output_dir))  # type: ignore[attr-defined]
         else:
-            logger.warning("Output directory does not exist: %s", output_dir)
+            from tkinter import messagebox
+
+            messagebox.showwarning(
+                "Output Not Found",
+                f"Output directory does not exist:\n{output_dir}",
+                parent=self,
+            )
 
     def _on_close(self) -> None:
         if self._process and self._process.poll() is None:

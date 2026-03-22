@@ -52,6 +52,9 @@ MIN_BROAD_MATCH_RATIO = 0.60
 # Stop processing after this many consecutive unmatched segments
 MAX_CONSECUTIVE_MISSES = 8
 
+# Maximum consecutive ayahs a single segment can span (for multi-ayah detection)
+MAX_MULTI_AYAH_SPAN = 10
+
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
 
@@ -453,7 +456,7 @@ def _detect_multi_ayah_segment(
     ayahs = [first_ayah]
     combined_text = first_text
 
-    for next_ayah in range(first_ayah + 1, min(first_ayah + 30, verse_count + 1)):
+    for next_ayah in range(first_ayah + 1, min(first_ayah + MAX_MULTI_AYAH_SPAN, verse_count + 1)):
         next_text = _get_ayah_text(surah_num, next_ayah)
         combined_text = combined_text + " " + next_text
         combined_score = _partial_similarity(seg_text, combined_text)
@@ -664,6 +667,16 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
     """
     print("  Detecting ayah boundaries...")
 
+    # Print classification breakdown for diagnostics
+    type_counts: dict[str, int] = {}
+    for seg in classified:
+        t = seg.get("type", "unknown")
+        type_counts[t] = type_counts.get(t, 0) + 1
+    print(
+        f"  Input: {len(classified)} total segments — "
+        + ", ".join(f"{count} {t}" for t, count in sorted(type_counts.items()))
+    )
+
     recitation_segments = _extract_recitation_segments(classified)
     print(f"  -> {len(recitation_segments)} recitation segments to process")
 
@@ -711,43 +724,49 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
 
             # Fallback re-detection: if the first candidate yielded very
             # few boundaries despite many recitation segments, try the
-            # second-best candidate and keep whichever is better.
+            # remaining candidates and keep whichever is better.
             MIN_SEGMENTS_FOR_FALLBACK = 5
             if (
                 len(boundaries) <= 1
                 and len(surah_segments) > MIN_SEGMENTS_FOR_FALLBACK
                 and len(matches) >= 2
             ):
-                fallback_surah, fallback_ayah, fallback_conf = matches[1]
-                fb_name = _get_surah_name(fallback_surah)
-                logger.debug(
-                    "Fallback: first candidate yielded %d boundaries from "
-                    "%d segments — retrying with surah %d (%s) ayah %d "
-                    "(score=%.3f)",
-                    len(boundaries), len(surah_segments),
-                    fallback_surah, fb_name, fallback_ayah, fallback_conf,
-                )
-                print(
-                    f"  -> Fallback: retrying with Surah {fallback_surah} "
-                    f"({fb_name}), ayah {fallback_ayah}, "
-                    f"confidence {fallback_conf:.2f}"
-                )
-                fallback_boundaries = detect_ayahs_in_segments(
-                    surah_segments, fallback_surah, fallback_ayah
-                )
-                if len(fallback_boundaries) > len(boundaries):
+                for fallback_idx in range(1, len(matches)):
+                    fallback_surah, fallback_ayah, fallback_conf = matches[fallback_idx]
+                    fb_name = _get_surah_name(fallback_surah)
                     logger.debug(
-                        "Fallback accepted: %d boundaries (was %d)",
-                        len(fallback_boundaries), len(boundaries),
+                        "Fallback #%d: first candidate yielded %d boundaries "
+                        "from %d segments — retrying with surah %d (%s) "
+                        "ayah %d (score=%.3f)",
+                        fallback_idx, len(boundaries), len(surah_segments),
+                        fallback_surah, fb_name, fallback_ayah, fallback_conf,
                     )
                     print(
-                        f"  -> Fallback accepted: {len(fallback_boundaries)} "
-                        f"boundaries (was {len(boundaries)})"
+                        f"  -> Fallback #{fallback_idx}: trying Surah "
+                        f"{fallback_surah} ({fb_name}), ayah {fallback_ayah}, "
+                        f"confidence {fallback_conf:.2f}"
                     )
-                    boundaries = fallback_boundaries
-                else:
-                    logger.debug("Fallback rejected: only %d boundaries",
-                                 len(fallback_boundaries))
+                    fallback_boundaries = detect_ayahs_in_segments(
+                        surah_segments, fallback_surah, fallback_ayah
+                    )
+                    if len(fallback_boundaries) > len(boundaries):
+                        logger.debug(
+                            "Fallback #%d accepted: %d boundaries (was %d)",
+                            fallback_idx, len(fallback_boundaries),
+                            len(boundaries),
+                        )
+                        print(
+                            f"  -> Fallback #{fallback_idx} accepted: "
+                            f"{len(fallback_boundaries)} boundaries "
+                            f"(was {len(boundaries)})"
+                        )
+                        boundaries = fallback_boundaries
+                        break
+                    else:
+                        logger.debug(
+                            "Fallback #%d rejected: only %d boundaries",
+                            fallback_idx, len(fallback_boundaries),
+                        )
 
             all_boundaries.extend(boundaries)
         else:

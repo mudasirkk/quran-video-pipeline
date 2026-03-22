@@ -189,10 +189,17 @@ def classify_segment(
         total_alpha = len(re.findall(r'[a-zA-Z\u0600-\u06FF]', stripped))
         arabic_ratio = arabic_chars / max(total_alpha, 1)
 
-        if arabic_ratio < 0.5:
-            # Non-Arabic speech (sermons, announcements, etc.)
+        # Only classify as non-Arabic speech when there is substantial text
+        # AND almost no Arabic characters.  Whisper can produce mixed-script
+        # output for genuine Arabic recitation, so we err on the side of
+        # keeping segments and letting Stage 3 ayah matching reject them.
+        if arabic_ratio < 0.5 and total_alpha >= 10 and arabic_chars < 5:
             seg_type = "speech"
             keep = False
+            print(
+                f"    [speech] seg {seg_id}: arabic_ratio={arabic_ratio:.2f} "
+                f"({arabic_chars}/{total_alpha} chars)"
+            )
         else:
             # Default: recitation (Quran text matching happens in Stage 3)
             seg_type = "recitation"
@@ -405,6 +412,13 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
     recitation_segs = [cs for cs in classified if cs.type == "recitation"]
     total_recitation_s = sum(cs.duration_ms for cs in recitation_segs) / 1000
     print(f"  Total recitation: {total_recitation_s:.1f}s across {len(recitation_segs)} segments")
+
+    speech_segs = [cs for cs in classified if cs.type == "speech"]
+    if speech_segs:
+        print(f"  NOTE: {len(speech_segs)} segments classified as non-Arabic speech (filtered out):")
+        for cs in speech_segs:
+            snippet = cs.text[:60].replace("\n", " ")
+            print(f"    seg {cs.id}: '{snippet}...'")
 
     # Save classified_segments.json
     output_dir = config.get("output", {}).get("directory", "output/")
