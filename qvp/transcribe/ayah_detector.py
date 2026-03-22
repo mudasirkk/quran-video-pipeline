@@ -61,6 +61,12 @@ MAX_MULTI_AYAH_SPAN = 10
 SHORT_AYAH_THRESHOLD = 10  # normalized chars below which an ayah is "short"
 SHORT_AYAH_MAX_LENGTH_RATIO = 3  # segment must be <= 3x the ayah length
 
+# Minimum segment duration (ms) for ayah matching.  Short segments are
+# typically prayer movements (takbeer, ruku, sujood) where Whisper
+# hallucinates Arabic text.  They waste match attempts and trigger
+# consecutive-miss stops before real recitation segments are reached.
+MIN_SEGMENT_DURATION_MS = 5000  # 5 seconds
+
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
 
@@ -393,6 +399,12 @@ def detect_ayahs_in_segments(
         seg_start = seg["start_ms"]
         seg_end = seg["end_ms"]
         seg_id = seg["id"]
+        seg_duration = seg.get("duration_ms", seg_end - seg_start)
+
+        # Skip short segments — they are typically prayer movements
+        # (takbeer, ruku, sujood) where Whisper hallucinates Arabic text
+        if seg_duration < MIN_SEGMENT_DURATION_MS:
+            continue
 
         # Try matching from current_ayah forward (allow small gaps)
         search_end = min(current_ayah + MAX_AYAH_GAP, verse_count)
@@ -581,9 +593,16 @@ def auto_detect_surah(
     Returns:
         Top surah matches as (surah, start_ayah, confidence) tuples.
     """
-    # Use the first few non-Fatiha recitation segments for identification
+    # Use the LONGEST recitation segments for identification, not the first
+    # few.  Short segments are often Whisper hallucinations from prayer
+    # movements (takbeer, ruku, sujood) and produce garbage matches.
+    by_duration = sorted(
+        recitation_segments,
+        key=lambda s: s.get("duration_ms", s["end_ms"] - s["start_ms"]),
+        reverse=True,
+    )
     texts = []
-    for seg in recitation_segments:
+    for seg in by_duration:
         text = _get_segment_text(seg)
         if text.strip():
             texts.append(text)
