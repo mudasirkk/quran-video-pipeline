@@ -477,35 +477,44 @@ def _detect_multi_ayah_segment(
     """
     Detect if a segment contains multiple consecutive ayahs.
 
-    Concatenates consecutive ayahs and checks if the combined text
-    better matches the segment text than a single ayah.
+    Uses full Levenshtein similarity (not partial/windowed) so that
+    concatenating more ayahs genuinely improves coverage and score.
+    Stops when adding more ayahs causes the combined text to overshoot
+    the segment length or the score stops improving.
 
     Returns:
         List of ayah numbers if multi-ayah detected, empty list otherwise.
     """
     first_text = _get_ayah_text(surah_num, first_ayah)
-    single_score = _partial_similarity(seg_text, first_text)
 
     norm_seg = _normalize_arabic(seg_text)
     norm_first = _normalize_arabic(first_text)
 
     # Only check for multi-ayah if the segment is significantly longer
     # than the first ayah text
-    if len(norm_seg) < len(norm_first) * 1.3:
+    if len(norm_seg) < len(norm_first) * 1.5:
         return []
 
-    # Try concatenating consecutive ayahs
+    # Use FULL similarity (not partial) to reward coverage
     ayahs = [first_ayah]
     combined_text = first_text
+    best_score = _similarity(seg_text, first_text)
 
     for next_ayah in range(first_ayah + 1, min(first_ayah + MAX_MULTI_AYAH_SPAN, verse_count + 1)):
         next_text = _get_ayah_text(surah_num, next_ayah)
-        combined_text = combined_text + " " + next_text
-        combined_score = _partial_similarity(seg_text, combined_text)
+        new_combined = combined_text + " " + next_text
+        norm_combined = _normalize_arabic(new_combined)
 
-        if combined_score > single_score + 0.05:
+        # Stop if combined text significantly exceeds segment text
+        if len(norm_combined) > len(norm_seg) * 1.3:
+            break
+
+        new_score = _similarity(seg_text, new_combined)
+
+        if new_score > best_score:
             ayahs.append(next_ayah)
-            single_score = combined_score
+            combined_text = new_combined
+            best_score = new_score
         else:
             break
 
@@ -762,14 +771,19 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
 
         if matches:
             best_surah, best_ayah, best_conf = matches[0]
+            # Search backward from detected start to catch earlier ayahs.
+            # Auto-detect returns whichever ayah best matches the combined
+            # text, which may not be the first ayah in the recitation.
+            start_ayah = max(1, best_ayah - 10)
             surah_name = _get_surah_name(best_surah)
             print(
                 f"  -> Best match: Surah {best_surah} ({surah_name}), "
                 f"ayah {best_ayah}, confidence {best_conf:.2f}"
             )
+            print(f"  -> Searching from ayah {start_ayah}")
 
             boundaries = detect_ayahs_in_segments(
-                surah_segments, best_surah, best_ayah
+                surah_segments, best_surah, start_ayah
             )
 
             # Fallback re-detection: if the first candidate yielded very
@@ -796,8 +810,9 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
                         f"{fallback_surah} ({fb_name}), ayah {fallback_ayah}, "
                         f"confidence {fallback_conf:.2f}"
                     )
+                    fb_start = max(1, fallback_ayah - 10)
                     fallback_boundaries = detect_ayahs_in_segments(
-                        surah_segments, fallback_surah, fallback_ayah
+                        surah_segments, fallback_surah, fb_start
                     )
                     if len(fallback_boundaries) > len(boundaries):
                         logger.debug(

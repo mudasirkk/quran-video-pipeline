@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import shutil
 from functools import lru_cache
 
 import yaml
@@ -1058,6 +1059,9 @@ def render_all_frames(
 
     for group_idx, (set_label, group_ayahs) in enumerate(groups):
         frame_dir = os.path.join(frames_base, set_label)
+        # Clean up any stale frames from previous runs
+        if os.path.exists(frame_dir):
+            shutil.rmtree(frame_dir)
         os.makedirs(frame_dir, exist_ok=True)
 
         frame_count = _render_rakat_set_frames(

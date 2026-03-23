@@ -23,6 +23,8 @@ TAKBEER_PHRASES = [
     "الله اكبر",
     "اللهأكبر",
     "لله أكبر",
+    "الله أكبار",   # Whisper variant with extra alef
+    "الله اكبار",   # Whisper variant without hamza
 ]
 
 TASHAHHUD_PHRASES = [
@@ -40,6 +42,17 @@ AMEEN_PHRASES = [
     "آمين",
     "امين",
     "أمين",
+]
+
+# Phrases for common prayer movements that should not be treated as recitation
+PRAYER_MOVEMENT_PHRASES = [
+    "سمع الله لمن حمده",       # Rising from ruku
+    "سمع الله لمن حمد",        # Variant
+    "ربنا ولك الحمد",          # Response after rising
+    "ربنا لك الحمد",           # Variant
+    "سبحان ربي العظيم",        # Said in ruku
+    "سبحان ربي الأعلى",        # Said in sujood
+    "رب اغفر لي",              # Between two sujood
 ]
 
 # Maximum duration (ms) for a segment to be classified as takbeer
@@ -78,7 +91,7 @@ class ClassifiedSegment:
     id: int
     start_ms: int
     end_ms: int
-    type: str  # "recitation", "takbeer", "tashahhud", "dua", "silence", "ameen", "uncertain"
+    type: str  # "recitation", "takbeer", "tashahhud", "dua", "silence", "ameen", "uncertain", "prayer_movement"
     duration_ms: int
     text: str = ""
     keep: bool = False
@@ -188,6 +201,9 @@ def classify_segment(
         keep = False
     elif _text_contains_phrase(stripped, TASHAHHUD_PHRASES):
         seg_type = "tashahhud"
+        keep = False
+    elif _text_contains_phrase(stripped, PRAYER_MOVEMENT_PHRASES):
+        seg_type = "prayer_movement"
         keep = False
     else:
         # Check if text is predominantly Arabic (Arabic Unicode range U+0600-U+06FF)
