@@ -3,7 +3,7 @@ Stage 4: Core Frame Renderer
 
 Renders 1920x1080 video frames with word-by-word highlighted Quran text
 using Pillow. Each frame shows the current ayah with the active word
-illuminated by a golden glow sweep underline.
+highlighted in a distinct color.
 
 Ties together:
 - layout.py: word positioning and Arabic text shaping
@@ -20,8 +20,7 @@ Frame types:
 Performance optimisations:
 - Background images are cached per theme (rendered once per unique theme)
 - A base frame is built once per ayah with all static elements
-- Per-frame loop only overdraws the active word + glow + progress bar
-- Glow blur templates are cached by (width, height, color, blur_radius)
+- Per-frame loop only overdraws the active word + progress bar
 - Frames are saved as JPEG (faster I/O, smaller files)
 """
 
@@ -552,11 +551,6 @@ def render_ayah_frame(
 
     # Color config
     active_color = _color(theme, "arabic_active", "#e8d5a3")
-    underline_color = _color(theme, "underline_color", "#e8d5a3")
-    glow_color_rgb = _color(theme, "glow_color", "#e8d5a3")
-    glow_intensity = colors.get("glow_intensity", 0.4)
-    underline_height = animation.get("underline_height_px", 3)
-    glow_blur = animation.get("glow_blur_radius", 8)
 
     # ── Fast path: use pre-built base frame ──────────────────────
     if base_frame is not None:
@@ -567,24 +561,9 @@ def render_ayah_frame(
         active_idx = get_active_word_index(highlights)
         if active_idx is not None and active_idx < len(layout_cache.words):
             wp = layout_cache.words[active_idx]
-            h = highlights[active_idx]
 
-            # Overdraw the active word in active color
+            # Overdraw the active word in active color (no underline)
             _draw_word(draw, wp.display_text, wp.x, wp.y, active_color, arabic_font)
-
-            # Active glow underline with sweep
-            img = _draw_glow_underline(
-                img, wp.x, wp.y, wp.width, wp.height,
-                glow_color_rgb, h.sweep_progress,
-                underline_height, glow_blur, glow_intensity,
-            )
-            draw = ImageDraw.Draw(img)
-
-            # Solid underline on top of glow
-            _draw_underline(
-                draw, wp.x, wp.y, wp.width, wp.height,
-                underline_color, h.sweep_progress, underline_height,
-            )
 
         # Draw progress bar
         if layout_cfg.get("show_progress_bar", True):
@@ -650,24 +629,8 @@ def render_ayah_frame(
         else:
             word_color = upcoming_color
 
-        # Draw the word text
+        # Draw the word text (active word in active color, others in upcoming)
         _draw_word(draw, wp.display_text, wp.x, wp.y, word_color, arabic_font)
-
-        # Draw underline for active words only
-        if h.state == WordState.ACTIVE:
-            # Active glow underline with sweep
-            img = _draw_glow_underline(
-                img, wp.x, wp.y, wp.width, wp.height,
-                glow_color_rgb, h.sweep_progress,
-                underline_height, glow_blur, glow_intensity,
-            )
-            # Re-create draw since image may have been replaced
-            draw = ImageDraw.Draw(img)
-            # Solid underline on top of glow
-            _draw_underline(
-                draw, wp.x, wp.y, wp.width, wp.height,
-                underline_color, h.sweep_progress, underline_height,
-            )
 
     # Draw English translation
     if layout_cfg.get("show_translation", True) and english_text:
@@ -873,194 +836,158 @@ def _render_rakat_set_frames(
     """
     Render all frames for one rakat set into *frame_dir*.
 
-    Handles ayah frames, transitions (dissolve / fade-to-black),
-    bismillah cards, ameen cards, and rakat labels.
+    Uses a time-driven approach: generates exactly one frame per
+    ``ms_per_frame`` interval from the first ayah's start to the last
+    ayah's end.  This guarantees the frame count matches the audio
+    duration, keeping video and audio in perfect sync.
+
+    During gaps between ayahs, shows special cards (ameen, bismillah,
+    rakat labels) or holds the previous ayah's last frame.
 
     Returns:
         Total number of frames written.
     """
+    if not ayahs:
+        return 0
+
+    first_ms = ayahs[0]["start_ms"]
+    last_ms = ayahs[-1]["end_ms"]
+    total_frames = max(1, int((last_ms - first_ms) / ms_per_frame))
+
+    # ── Pre-compute per-ayah rendering data (layout + base frame) ──
+    ayah_cache: list[dict] = []
+    for ayah in ayahs:
+        words = ayah.get("words", [])
+        a_num = ayah.get("ayah", 0)
+        s_name = ayah.get("surah_name", "")
+        t_in_s = ayah.get("total_ayahs", 0)
+        eng = ayah.get("english", "")
+
+        layout = _precompute_layout(words, theme, a_num) if words else None
+        base = None
+        if words and layout:
+            base = _build_base_frame(
+                words, theme, s_name, a_num, t_in_s, eng, layout,
+            )
+        ayah_cache.append({
+            "words": words, "layout": layout, "base_frame": base,
+            "surah_name": s_name, "ayah_num": a_num,
+            "total_in_surah": t_in_s, "english": eng,
+        })
+
+    # ── Pre-compute special card images for gaps between ayahs ─────
+    # gap_cards[i] = list of card images to show during the gap BEFORE ayah i
+    gap_cards: dict[int, list[Image.Image]] = {}
+    for i in range(1, len(ayahs)):
+        prev_a = ayahs[i - 1]
+        curr_a = ayahs[i]
+        cards: list[Image.Image] = []
+
+        # Ameen after Al-Fatiha (surah 1, ayah 7)
+        if (prev_a.get("surah") == 1 and prev_a.get("ayah") == 7
+                and ameen_style == "card"):
+            cards.append(render_ameen_card(theme))
+
+        # Rakat label on rakat change
+        pr = prev_a.get("rakat")
+        cr = curr_a.get("rakat")
+        if pr is not None and cr is not None and cr != pr:
+            cards.append(render_rakat_label(pr, theme))
+
+        # Bismillah on surah change (non-Fatiha)
+        if (prev_a.get("surah") != curr_a.get("surah")
+                and curr_a.get("surah", 0) != 1):
+            cards.append(render_bismillah_card(
+                curr_a.get("surah_name", ""),
+                curr_a.get("surah", 0),
+                theme,
+            ))
+
+        if cards:
+            gap_cards[i] = cards
+
+    # ── Main frame loop (time-driven) ──────────────────────────────
     frame_idx = 0
     prev_frame: Image.Image | None = None
-    prev_surah: int | None = None
-    prev_rakat: int | None = None
+    hint_idx = 0          # efficient ayah lookup hint
+    last_printed = -1     # avoid duplicate print per ayah
 
-    for i, ayah in enumerate(ayahs):
-        surah = ayah.get("surah", 0)
-        ayah_num = ayah.get("ayah", 0)
-        rakat = ayah.get("rakat")
-        words = ayah.get("words", [])
-        surah_name = ayah.get("surah_name", "")
-        english = ayah.get("english", "")
-        total_in_surah = ayah.get("total_ayahs", 0)
-        ayah_start = ayah.get("start_ms", 0)
-        ayah_end = ayah.get("end_ms", 0)
+    duration_s = (last_ms - first_ms) / 1000
+    print(f"  Rendering {total_frames} frames ({duration_s:.1f}s) for {len(ayahs)} ayahs")
 
-        if total_ayah_count > 0:
-            overall_progress = (global_ayah_offset + i) / total_ayah_count
-        else:
-            overall_progress = 0.0
+    for frame_num in range(total_frames):
+        t = first_ms + frame_num * ms_per_frame
 
-        inserted_special = False
+        # Advance hint past ayahs that have ended
+        while (hint_idx < len(ayahs) - 1
+               and ayahs[hint_idx]["end_ms"] < t):
+            hint_idx += 1
 
-        # ── Rakat change -> rakat label ────────────────────────────
-        if (
-            prev_rakat is not None
-            and rakat is not None
-            and rakat != prev_rakat
-        ):
-            rakat_label_img = render_rakat_label(prev_rakat, theme)
-            rakat_tcfg = trans_cfg.get("between_rakats", {
-                "type": "fade_to_black",
-                "duration_ms": 1200,
-                "black_hold_ms": 500,
-            })
+        ayah = ayahs[hint_idx]
 
-            if prev_frame is not None:
-                for tf in compute_transition_frames(
-                    prev_frame, rakat_label_img, rakat_tcfg, fps
-                ):
-                    _save_frame(tf, frame_dir, frame_idx)
-                    frame_idx += 1
+        # ── Is time t within this ayah? ────────────────────────
+        if ayah["start_ms"] <= t <= ayah["end_ms"]:
+            ac = ayah_cache[hint_idx]
 
-            # Hold rakat label
-            hold_ms = rakat_tcfg.get("black_hold_ms", 500)
-            for _ in range(max(1, int(hold_ms * fps / 1000))):
-                _save_frame(rakat_label_img, frame_dir, frame_idx)
-                frame_idx += 1
+            # Print progress on first frame of each new ayah
+            if hint_idx != last_printed:
+                s = ayah.get("surah", 0)
+                a = ayah.get("ayah", 0)
+                dur = (ayah["end_ms"] - ayah["start_ms"]) / 1000
+                n_frames = max(1, int((ayah["end_ms"] - ayah["start_ms"]) / ms_per_frame))
+                print(f"    {s}:{a} -- {n_frames} frames ({dur:.1f}s)", flush=True)
+                last_printed = hint_idx
 
-            prev_frame = rakat_label_img
-            inserted_special = True
-
-        # ── Surah change to non-Fatiha -> bismillah card ──────────
-        if (
-            prev_surah is not None
-            and surah != prev_surah
-            and surah != 1
-        ):
-            bismillah_img = render_bismillah_card(surah_name, surah, theme)
-            surah_tcfg = trans_cfg.get("between_surahs", {
-                "type": "fade_to_black",
-                "duration_ms": 800,
-                "black_hold_ms": 300,
-            })
-
-            if prev_frame is not None:
-                for tf in compute_transition_frames(
-                    prev_frame, bismillah_img, surah_tcfg, fps
-                ):
-                    _save_frame(tf, frame_dir, frame_idx)
-                    frame_idx += 1
-
-            # Hold bismillah card for 2 seconds
-            for _ in range(fps * 2):
-                _save_frame(bismillah_img, frame_dir, frame_idx)
-                frame_idx += 1
-
-            prev_frame = bismillah_img
-            inserted_special = True
-
-        # ── Transition from special card / previous ayah ──────────
-        if prev_frame is not None and i > 0:
-            first_frame = render_ayah_frame(
-                words, ayah_start, theme,
-                surah_name=surah_name,
-                ayah_num=ayah_num,
-                total_ayahs=total_in_surah,
-                english_text=english,
-                overall_progress=overall_progress,
-            )
-            if inserted_special:
-                tcfg = {"type": "dissolve", "duration_ms": 300}
+            if total_ayah_count > 0:
+                progress = (global_ayah_offset + hint_idx) / total_ayah_count
             else:
-                tcfg = trans_cfg.get("between_ayahs", {
-                    "type": "dissolve",
-                    "duration_ms": 400,
-                })
-            for tf in compute_transition_frames(
-                prev_frame, first_frame, tcfg, fps
-            ):
-                _save_frame(tf, frame_dir, frame_idx)
-                frame_idx += 1
+                progress = 0.0
 
-        # ── Render ayah frames ────────────────────────────────────
-        if not words:
-            prev_surah = surah
-            prev_rakat = rakat
-            continue
-
-        layout_cache = _precompute_layout(words, theme, ayah_num)
-
-        # Build the base frame once for this ayah
-        base_frame = _build_base_frame(
-            words, theme, surah_name, ayah_num,
-            total_in_surah, english, layout_cache,
-        )
-
-        ayah_duration_ms = ayah_end - ayah_start
-        ayah_total_frames = max(1, int(ayah_duration_ms / ms_per_frame))
-        ayah_frame_num = 0
-        duration_s = ayah_duration_ms / 1000
-
-        print(
-            f"    {surah}:{ayah_num} -- {ayah_total_frames} frames "
-            f"({duration_s:.1f}s)",
-            end="",
-            flush=True,
-        )
-
-        t = float(ayah_start)
-        while t <= ayah_end:
-            frame_img = render_ayah_frame(
-                words, int(t), theme,
-                surah_name=surah_name,
-                ayah_num=ayah_num,
-                total_ayahs=total_in_surah,
-                english_text=english,
-                overall_progress=overall_progress,
-                layout_cache=layout_cache,
-                base_frame=base_frame,
+            frame = render_ayah_frame(
+                ac["words"], int(t), theme,
+                surah_name=ac["surah_name"],
+                ayah_num=ac["ayah_num"],
+                total_ayahs=ac["total_in_surah"],
+                english_text=ac["english"],
+                overall_progress=progress,
+                layout_cache=ac["layout"],
+                base_frame=ac["base_frame"],
             )
-            _save_frame(frame_img, frame_dir, frame_idx)
-            frame_idx += 1
-            ayah_frame_num += 1
-            prev_frame = frame_img
-            t += ms_per_frame
+        else:
+            # ── In a gap between ayahs ─────────────────────────
+            # Determine which gap: we are before ayah[hint_idx]
+            next_idx = hint_idx if t < ayah["start_ms"] else min(hint_idx + 1, len(ayahs) - 1)
 
-            # Print progress every 300 frames (~10s of video)
-            if ayah_frame_num % 300 == 0:
-                pct = int(ayah_frame_num / ayah_total_frames * 100)
-                print(f" {pct}%", end="", flush=True)
+            if next_idx in gap_cards:
+                cards = gap_cards[next_idx]
+                prev_end = ayahs[next_idx - 1]["end_ms"]
+                next_start = ayahs[next_idx]["start_ms"]
+                gap_dur = max(1, next_start - prev_end)
+                time_in_gap = t - prev_end
+                card_idx = min(
+                    int(time_in_gap / gap_dur * len(cards)),
+                    len(cards) - 1,
+                )
+                frame = cards[max(0, card_idx)]
+            elif prev_frame is not None:
+                frame = prev_frame
+            else:
+                # Edge case: gap before first ayah, no previous frame
+                ac = ayah_cache[0]
+                frame = render_ayah_frame(
+                    ac["words"], ayahs[0]["start_ms"], theme,
+                    surah_name=ac["surah_name"],
+                    ayah_num=ac["ayah_num"],
+                    total_ayahs=ac["total_in_surah"],
+                    english_text=ac["english"],
+                    overall_progress=0.0,
+                )
 
-        print(" done", flush=True)
+        _save_frame(frame, frame_dir, frame_idx)
+        frame_idx += 1
+        prev_frame = frame
 
-        # ── Ameen card after Al-Fatiha (surah 1, ayah 7) ─────────
-        if surah == 1 and ayah_num == 7 and ameen_style == "card":
-            ameen_img = render_ameen_card(theme)
-
-            if prev_frame is not None:
-                for tf in compute_transition_frames(
-                    prev_frame, ameen_img,
-                    {"type": "dissolve", "duration_ms": 300}, fps,
-                ):
-                    _save_frame(tf, frame_dir, frame_idx)
-                    frame_idx += 1
-
-            # Determine hold duration from gap to next ayah, default 2s
-            ameen_hold_ms = 2000
-            if i + 1 < len(ayahs):
-                gap = ayahs[i + 1].get("start_ms", 0) - ayah_end
-                if 500 < gap < 10000:
-                    ameen_hold_ms = gap
-
-            for _ in range(max(1, int(ameen_hold_ms * fps / 1000))):
-                _save_frame(ameen_img, frame_dir, frame_idx)
-                frame_idx += 1
-
-            prev_frame = ameen_img
-
-        prev_surah = surah
-        prev_rakat = rakat
-
+    print(f"    Total: {frame_idx} frames ({frame_idx / fps:.1f}s)", flush=True)
     return frame_idx
 
 
@@ -1080,11 +1007,9 @@ def render_all_frames(
 
     Handles:
 
-    - Word-by-word highlighted ayah frames
-    - Dissolve transitions between ayahs
-    - Fade-to-black transitions between surahs (with bismillah card)
-    - Fade-to-black transitions between rakats (with rakat label)
-    - Ameen card after each Al-Fatiha recitation
+    - Word-by-word highlighted ayah frames (time-driven, synced to audio)
+    - Special cards during gaps (ameen, bismillah, rakat labels)
+    - Perfect audio-video sync (frame count matches audio duration exactly)
 
     Args:
         config: Full pipeline config dict.
