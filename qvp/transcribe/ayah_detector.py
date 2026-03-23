@@ -595,6 +595,19 @@ def _detect_multi_ayah_segment(
         else:
             break
 
+    # Prepend short "letter" ayahs (الم, حم, يس, etc.) that were
+    # skipped by the short-ayah guard.  These are always recited as the
+    # first ayah of a surah and are present in the audio even though
+    # they can't be reliably fuzzy-matched against the transcript.
+    while ayahs and ayahs[0] > 1:
+        prev = ayahs[0] - 1
+        prev_text = _get_ayah_text(surah_num, prev)
+        norm_prev = _normalize_arabic(prev_text)
+        if len(norm_prev) < SHORT_AYAH_THRESHOLD:
+            ayahs.insert(0, prev)
+        else:
+            break
+
     return ayahs if len(ayahs) > 1 else []
 
 
