@@ -47,13 +47,13 @@ MAX_AYAH_GAP = 5
 MAX_BROAD_GAP = 20
 
 # Minimum similarity ratio for broad fallback matches (stricter than narrow)
-MIN_BROAD_MATCH_RATIO = 0.60
+MIN_BROAD_MATCH_RATIO = 0.50
 
 # Stop processing after this many consecutive unmatched segments
-MAX_CONSECUTIVE_MISSES = 8
+MAX_CONSECUTIVE_MISSES = 20
 
 # Maximum consecutive ayahs a single segment can span (for multi-ayah detection)
-MAX_MULTI_AYAH_SPAN = 10
+MAX_MULTI_AYAH_SPAN = 30
 
 # Very short ayahs (like الم, حم, يس, etc.) are false-positive magnets
 # because almost any text fuzzy-matches a 3-character string.
@@ -729,9 +729,10 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
     recitation_segments = _extract_recitation_segments(classified)
     print(f"  -> {len(recitation_segments)} recitation segments to process")
 
-    # Filter out Al-Fatiha segments
+    # Filter out Al-Fatiha segments (keep them for separate detection)
     surah_segments = _filter_non_fatiha_recitations(recitation_segments)
-    print(f"  -> {len(surah_segments)} non-Fatiha segments")
+    fatiha_segments = [seg for seg in recitation_segments if seg not in surah_segments]
+    print(f"  -> {len(surah_segments)} non-Fatiha segments, {len(fatiha_segments)} Fatiha segments")
 
     if not surah_segments:
         print("  -> No surah recitation segments found")
@@ -820,6 +821,18 @@ def detect_ayahs(config: dict, classified: list[dict]) -> list[dict]:
             all_boundaries.extend(boundaries)
         else:
             print("  -> Could not auto-detect surah")
+
+    # Detect Fatiha ayahs
+    if fatiha_segments:
+        print(f"  -> Detecting Fatiha ayahs in {len(fatiha_segments)} segments...")
+        for fatiha_seg in fatiha_segments:
+            fatiha_boundaries = detect_ayahs_in_segments([fatiha_seg], surah_num=1, start_ayah=1)
+            all_boundaries.extend(fatiha_boundaries)
+            if fatiha_boundaries:
+                print(f"    Fatiha: {len(fatiha_boundaries)} ayahs detected in segment")
+
+    # Sort all boundaries by time
+    all_boundaries.sort(key=lambda b: b.start_ms)
 
     boundary_dicts = [b.to_dict() for b in all_boundaries]
 

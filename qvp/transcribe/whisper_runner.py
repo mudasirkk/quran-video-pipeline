@@ -45,6 +45,10 @@ AMEEN_PHRASES = [
 # Maximum duration (ms) for a segment to be classified as takbeer
 TAKBEER_MAX_DURATION_MS = 3000
 
+# Minimum average word probability for a segment to be considered recitation.
+# Real Quran recitation scores >= 0.95; garbled/hallucinated segments score < 0.885.
+MIN_RECITATION_PROBABILITY = 0.90
+
 
 # ─── Data models ─────────────────────────────────────────────────────
 
@@ -74,10 +78,11 @@ class ClassifiedSegment:
     id: int
     start_ms: int
     end_ms: int
-    type: str  # "recitation", "takbeer", "tashahhud", "dua", "silence", "ameen"
+    type: str  # "recitation", "takbeer", "tashahhud", "dua", "silence", "ameen", "uncertain"
     duration_ms: int
     text: str = ""
     keep: bool = False
+    avg_probability: float = 0.0
     words: list[WordTiming] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -89,6 +94,7 @@ class ClassifiedSegment:
             "duration_ms": self.duration_ms,
             "text": self.text,
             "keep": self.keep,
+            "avg_probability": round(self.avg_probability, 3),
         }
         if self.words:
             d["words"] = [w.to_dict() for w in self.words]
@@ -205,6 +211,24 @@ def classify_segment(
             seg_type = "recitation"
             keep = True
 
+    # Calculate average word probability
+    avg_prob = 0.0
+    if words:
+        avg_prob = sum(w.probability for w in words) / len(words)
+
+    # Probability-based filter: reject low-confidence "recitation" segments.
+    # Real Quran recitation has avg_word_probability >= 0.95; garbled or
+    # hallucinated transcriptions (English speech, dua, prayer movements
+    # that Whisper forced into Arabic) score well below 0.90.
+    if seg_type == "recitation" and keep and words and avg_prob < MIN_RECITATION_PROBABILITY:
+        seg_type = "uncertain"
+        keep = False
+        text_preview = stripped[:60]
+        print(
+            f"    [uncertain] seg {seg_id}: avg_prob={avg_prob:.3f} "
+            f"({len(words)} words) '{text_preview}...'"
+        )
+
     return ClassifiedSegment(
         id=seg_id,
         start_ms=start_ms,
@@ -213,6 +237,7 @@ def classify_segment(
         duration_ms=duration_ms,
         text=stripped,
         keep=keep,
+        avg_probability=avg_prob,
         words=words,
     )
 
@@ -419,6 +444,13 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
         for cs in speech_segs:
             snippet = cs.text[:60].replace("\n", " ")
             print(f"    seg {cs.id}: '{snippet}...'")
+
+    uncertain_segs = [cs for cs in classified if cs.type == "uncertain"]
+    if uncertain_segs:
+        print(f"  NOTE: {len(uncertain_segs)} segments classified as uncertain (low probability, filtered out):")
+        for cs in uncertain_segs:
+            snippet = cs.text[:60].replace("\n", " ")
+            print(f"    seg {cs.id}: avg_prob={cs.avg_probability:.3f} '{snippet}...'")
 
     # Save classified_segments.json
     output_dir = config.get("output", {}).get("directory", "output/")
