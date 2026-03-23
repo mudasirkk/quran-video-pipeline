@@ -110,25 +110,101 @@ def run_pipeline(config, start_stage=1):
         import pyquran as pq
         ayahs = detect_ayahs(config, classified)
 
-        ayah_timelines = []
+        # ── Cross-ayah DTW alignment ──────────────────────────
+        # Group consecutive ayahs that share the same segment (from
+        # multi-ayah splitting).  Instead of aligning each ayah
+        # separately against proportionally-split words (inaccurate),
+        # run a single DTW alignment across ALL ayahs in the segment
+        # so word timestamps come from the actual audio timing.
+
+        # Build groups of consecutive boundaries sharing segment_ids
+        seg_groups = []
         for boundary in ayahs:
-            surah = boundary["surah"]
-            ayah_num = boundary["ayah"]
-            whisper_words = boundary.get("words", [])
-            canonical_words = pq.quran.get_verse(surah, ayah_num).split()
-            aligned = align_words(whisper_words, canonical_words)
-            aligned_dicts = [aw.to_dict() for aw in aligned]
-            timeline = build_visual_timeline(
-                aligned_dicts, whisper_words, surah, ayah_num
-            )
-            # Enrich with fields that render_all_frames expects
-            timeline["surah"] = surah
-            timeline["ayah"] = ayah_num
-            timeline["start_ms"] = boundary["start_ms"]
-            timeline["end_ms"] = boundary["end_ms"]
-            timeline["confidence"] = boundary.get("confidence", 0.0)
-            timeline["duration_s"] = round((boundary["end_ms"] - boundary["start_ms"]) / 1000, 1)
-            ayah_timelines.append(timeline)
+            seg_key = tuple(boundary.get("segment_ids", []))
+            if seg_groups and seg_groups[-1][0] == seg_key and seg_key:
+                seg_groups[-1][1].append(boundary)
+            else:
+                seg_groups.append((seg_key, [boundary]))
+
+        ayah_timelines = []
+        for seg_key, group in seg_groups:
+            if len(group) > 1:
+                # Multi-ayah segment: collect ALL whisper words and do
+                # a single DTW pass against the full canonical sequence.
+                all_whisper = []
+                seen = set()
+                for b in group:
+                    for w in b.get("words", []):
+                        wk = (w.get("start", 0), w.get("word", ""))
+                        if wk not in seen:
+                            seen.add(wk)
+                            all_whisper.append(w)
+                all_whisper.sort(key=lambda w: w.get("start", 0))
+
+                # Build full canonical word sequence
+                all_canonical = []
+                ayah_word_counts = []
+                for b in group:
+                    words = pq.quran.get_verse(b["surah"], b["ayah"]).split()
+                    all_canonical.extend(words)
+                    ayah_word_counts.append(len(words))
+
+                print(f"  Cross-ayah alignment: {len(group)} ayahs, "
+                      f"{len(all_whisper)} whisper words, "
+                      f"{len(all_canonical)} canonical words")
+
+                aligned_all = align_words(all_whisper, all_canonical)
+                aligned_all_dicts = [aw.to_dict() for aw in aligned_all]
+
+                # Split aligned words back into per-ayah slices
+                idx = 0
+                for i, boundary in enumerate(group):
+                    count = ayah_word_counts[i]
+                    ayah_aligned = aligned_all_dicts[idx:idx + count]
+                    idx += count
+
+                    surah = boundary["surah"]
+                    ayah_num = boundary["ayah"]
+
+                    # Update ayah boundaries from aligned timestamps
+                    if ayah_aligned:
+                        boundary["start_ms"] = ayah_aligned[0]["start_ms"]
+                        boundary["end_ms"] = ayah_aligned[-1]["end_ms"]
+
+                    timeline = build_visual_timeline(
+                        ayah_aligned, all_whisper, surah, ayah_num
+                    )
+                    timeline["surah"] = surah
+                    timeline["ayah"] = ayah_num
+                    timeline["start_ms"] = boundary["start_ms"]
+                    timeline["end_ms"] = boundary["end_ms"]
+                    timeline["confidence"] = boundary.get("confidence", 0.0)
+                    timeline["duration_s"] = round(
+                        (boundary["end_ms"] - boundary["start_ms"]) / 1000, 1
+                    )
+                    ayah_timelines.append(timeline)
+            else:
+                # Single ayah: standard per-ayah alignment
+                boundary = group[0]
+                surah = boundary["surah"]
+                ayah_num = boundary["ayah"]
+                whisper_words = boundary.get("words", [])
+                canonical_words = pq.quran.get_verse(surah, ayah_num).split()
+                aligned = align_words(whisper_words, canonical_words)
+                aligned_dicts = [aw.to_dict() for aw in aligned]
+                timeline = build_visual_timeline(
+                    aligned_dicts, whisper_words, surah, ayah_num
+                )
+                timeline["surah"] = surah
+                timeline["ayah"] = ayah_num
+                timeline["start_ms"] = boundary["start_ms"]
+                timeline["end_ms"] = boundary["end_ms"]
+                timeline["confidence"] = boundary.get("confidence", 0.0)
+                timeline["duration_s"] = round(
+                    (boundary["end_ms"] - boundary["start_ms"]) / 1000, 1
+                )
+                ayah_timelines.append(timeline)
+
         clean_timeline = {"ayahs": ayah_timelines}
 
         # ── Checkpoint 2: Review ────────────────────────────

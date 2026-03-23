@@ -69,7 +69,8 @@ MIN_SEGMENT_DURATION_MS = 5000  # 5 seconds
 
 # Normalized character count above which a segment is "long" (mega-segment).
 # Long segments need head-based matching to find the correct starting ayah.
-LONG_SEGMENT_CHAR_THRESHOLD = 200
+# Set low enough to cover Fatiha (~150-180 chars) as well as Baqarah mega-segments.
+LONG_SEGMENT_CHAR_THRESHOLD = 100
 
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
