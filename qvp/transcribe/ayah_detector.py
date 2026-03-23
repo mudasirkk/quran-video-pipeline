@@ -67,6 +67,10 @@ SHORT_AYAH_MAX_LENGTH_RATIO = 3  # segment must be <= 3x the ayah length
 # consecutive-miss stops before real recitation segments are reached.
 MIN_SEGMENT_DURATION_MS = 5000  # 5 seconds
 
+# Normalized character count above which a segment is "long" (mega-segment).
+# Long segments need head-based matching to find the correct starting ayah.
+LONG_SEGMENT_CHAR_THRESHOLD = 200
+
 # Number of surahs in the Quran
 TOTAL_SURAHS = 114
 
@@ -284,6 +288,63 @@ def match_ayah(
     return best_ayah, best_score
 
 
+def _match_segment_head(
+    seg_text: str,
+    surah_num: int,
+    start_ayah: int,
+    end_ayah: int | None = None,
+) -> tuple[int, float]:
+    """
+    Find the starting ayah by matching candidates against the beginning
+    of a long segment's text.
+
+    For each candidate ayah, compares it against a head slice of the
+    segment (proportional to the ayah's length) using full Levenshtein
+    similarity.  This ensures the ayah that actually *starts* the
+    segment wins, rather than a short ayah that happens to be a perfect
+    substring somewhere in the middle.
+
+    Returns:
+        (best_ayah_number, confidence) — 1-based ayah number and score.
+    """
+    verse_count = _get_verse_count(surah_num)
+    if end_ayah is None:
+        end_ayah = verse_count
+    end_ayah = min(end_ayah, verse_count)
+
+    norm_seg = _normalize_arabic(seg_text)
+    seg_len = len(seg_text)
+    norm_len = max(len(norm_seg), 1)
+
+    best_ayah = 0
+    best_score = 0.0
+
+    for ayah_num in range(start_ayah, end_ayah + 1):
+        ayah_text = _get_ayah_text(surah_num, ayah_num)
+        norm_ayah = _normalize_arabic(ayah_text)
+
+        # Same short-ayah guard as match_ayah
+        if (
+            len(norm_ayah) < SHORT_AYAH_THRESHOLD
+            and norm_len > len(norm_ayah) * SHORT_AYAH_MAX_LENGTH_RATIO
+        ):
+            continue
+
+        # Compare ayah against a head of the segment proportional to
+        # ~2x the ayah length.  This gives the ayah enough context
+        # without drowning the score in unrelated trailing text.
+        head_norm_len = min(len(norm_ayah) * 2, norm_len)
+        head_char_len = int(head_norm_len * seg_len / norm_len)
+        head = seg_text[:head_char_len]
+
+        score = _similarity(head, ayah_text)
+        if score > best_score:
+            best_score = score
+            best_ayah = ayah_num
+
+    return best_ayah, best_score
+
+
 # ─── Surah identification ──────────────────────────────────────────
 
 
@@ -406,18 +467,34 @@ def detect_ayahs_in_segments(
         if seg_duration < MIN_SEGMENT_DURATION_MS:
             continue
 
-        # Try matching from current_ayah forward (allow small gaps)
+        # For long segments (mega-segments with many ayahs), find the
+        # starting ayah by matching against the beginning of the text.
+        # Standard partial similarity fails because short ayahs get
+        # perfect window matches anywhere in the text.
+        norm_seg_text = _normalize_arabic(seg_text)
+        is_long = len(norm_seg_text) > LONG_SEGMENT_CHAR_THRESHOLD
+
         search_end = min(current_ayah + MAX_AYAH_GAP, verse_count)
-        best_ayah, best_score = match_ayah(
-            seg_text, surah_num, current_ayah, search_end
-        )
+        if is_long:
+            best_ayah, best_score = _match_segment_head(
+                seg_text, surah_num, current_ayah, search_end
+            )
+        else:
+            best_ayah, best_score = match_ayah(
+                seg_text, surah_num, current_ayah, search_end
+            )
 
         if best_score < MIN_MATCH_RATIO:
             # Try a broader search in case we skipped ahead (capped range)
             broad_end = min(current_ayah + MAX_BROAD_GAP, verse_count)
-            best_ayah, best_score = match_ayah(
-                seg_text, surah_num, current_ayah, broad_end
-            )
+            if is_long:
+                best_ayah, best_score = _match_segment_head(
+                    seg_text, surah_num, current_ayah, broad_end
+                )
+            else:
+                best_ayah, best_score = match_ayah(
+                    seg_text, surah_num, current_ayah, broad_end
+                )
 
         if best_score < MIN_BROAD_MATCH_RATIO:
             consecutive_misses += 1
