@@ -438,6 +438,17 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
             print(f"      -> {text[:80]}{'...' if len(text) > 80 else ''}")
         transcriptions.append((text, words))
 
+    # Free Whisper model and GPU memory before continuing
+    del model
+    import gc
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except ImportError:
+        pass
+
     # Classify all segments
     classified = classify_segments(segments, transcriptions)
     classified_dicts = [cs.to_dict() for cs in classified]
