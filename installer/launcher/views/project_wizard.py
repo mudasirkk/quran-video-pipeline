@@ -271,8 +271,10 @@ class ProjectWizard(customtkinter.CTkToplevel):
             if isinstance(surahs_manual, dict) and not surahs_manual:
                 surahs_manual = None
 
-            # Load review port from launcher settings
+            # Load settings from launcher settings.json
             review_port = 5050
+            whisper_model = "tarteel-ai/whisper-base-ar-quran"
+            device = "auto"
             settings_path = self.install_dir / "data" / "settings.json"
             if settings_path.exists():
                 try:
@@ -280,6 +282,8 @@ class ProjectWizard(customtkinter.CTkToplevel):
                     with open(settings_path, "r", encoding="utf-8") as fh:
                         saved = json.load(fh)
                     review_port = int(saved.get("review_port", 5050))
+                    whisper_model = saved.get("whisper_model", whisper_model)
+                    device = saved.get("device", device)
                 except Exception:
                     pass
 
@@ -296,6 +300,8 @@ class ProjectWizard(customtkinter.CTkToplevel):
                 output_dir=self.data.get("output_dir", str(project_dir / "output")),
                 video_quality=self.data.get("video_preset", "balanced"),
                 review_port=review_port,
+                whisper_model=whisper_model,
+                device=device,
             )
             config_path = build_config_yaml(
                 project_config, str(project_dir / "config.yaml")

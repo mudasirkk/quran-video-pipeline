@@ -125,7 +125,8 @@ class SetupWizard(customtkinter.CTk):
         settings = {
             "whisper_model": _DEFAULT_WHISPER_MODEL,
             "theme": "blue",
-            "use_gpu": self.use_gpu.get(),
+            "device": "gpu" if self.use_gpu.get() else "cpu",
+            "output_dir": "",
             "review_port": 5050,
         }
         settings_path = self.data_dir / "settings.json"

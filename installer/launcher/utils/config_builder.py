@@ -57,6 +57,8 @@ class ProjectConfig:
     output_dir: str
     video_quality: str  # "fast", "balanced", "high"
     review_port: int = 5050
+    whisper_model: str = "tarteel-ai/whisper-base-ar-quran"
+    device: str = "auto"  # "gpu", "cpu", or "auto"
 
 
 # ---------------------------------------------------------------------------
@@ -214,13 +216,17 @@ def build_config_yaml(project_config: ProjectConfig, output_path: str) -> str:
         "min_segment_duration_ms": 500,
     })
 
-    # ---- Whisper (keep template defaults) ----
-    config.setdefault("whisper", {
-        "model": "tarteel-ai/whisper-base-ar-quran",
+    # ---- Whisper ----
+    # Map "gpu" -> "cuda" for the pipeline, keep "cpu" and "auto" as-is
+    device = project_config.device
+    if device == "gpu":
+        device = "cuda"
+    config["whisper"] = {
+        "model": project_config.whisper_model,
         "language": "ar",
-        "device": "auto",
+        "device": device,
         "compute_type": "int8",
-    })
+    }
 
     # ---- Audio effects profile ----
     profile = project_config.audio_effects_profile
