@@ -283,11 +283,38 @@ def _load_model(config: dict):
     if device == "cpu" and compute_type == "float16":
         compute_type = "int8"
 
-    # Check for pre-converted CTranslate2 model from the setup wizard
+    # Check for pre-converted CTranslate2 model; convert on-the-fly if missing
     hf_home = os.environ.get("HF_HOME", "")
     if hf_home:
         ct2_path = Path(hf_home) / "ct2" / model_name.replace("/", "--")
         if (ct2_path / "model.bin").exists():
+            model_name = str(ct2_path)
+        else:
+            # Model not yet converted — download and convert to CTranslate2
+            print(f"  Converting model {model_name} to CTranslate2 format (first run)...")
+            import shutil
+
+            import ctranslate2
+            from huggingface_hub import hf_hub_download
+
+            ct2_path.mkdir(parents=True, exist_ok=True)
+            converter = ctranslate2.converters.TransformersConverter(model_name)
+            converter.convert(str(ct2_path), quantization="int8", force=True)
+
+            # Copy tokenizer files needed by faster-whisper
+            for fname in [
+                "tokenizer.json",
+                "preprocessor_config.json",
+                "vocabulary.json",
+                "vocabulary.txt",
+            ]:
+                try:
+                    src = hf_hub_download(model_name, fname)
+                    shutil.copy2(src, ct2_path / fname)
+                except Exception:
+                    pass
+
+            print(f"  Conversion complete.")
             model_name = str(ct2_path)
 
     print(f"  Loading Whisper model: {model_name} (device={device}, compute={compute_type})")
