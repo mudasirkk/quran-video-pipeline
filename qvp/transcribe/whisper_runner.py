@@ -314,6 +314,24 @@ def _load_model(config: dict):
                 except Exception:
                     pass
 
+            # If no tokenizer.json exists (some models only ship slow
+            # tokenizer components), generate one from the HF tokenizer.
+            # Without this, faster-whisper falls back to openai/whisper-tiny's
+            # tokenizer which has DIFFERENT token IDs for <|transcribe|> and
+            # <|translate|> than large-v3 models — causing the model to
+            # translate instead of transcribe.
+            if not (ct2_path / "tokenizer.json").exists():
+                try:
+                    from transformers import WhisperTokenizer
+
+                    hf_tok = WhisperTokenizer.from_pretrained(model_name)
+                    hf_tok.backend_tokenizer.save(
+                        str(ct2_path / "tokenizer.json")
+                    )
+                    print("  Generated tokenizer.json from HF tokenizer.")
+                except Exception as exc:
+                    print(f"  Warning: could not generate tokenizer.json: {exc}")
+
             print(f"  Conversion complete.")
             model_name = str(ct2_path)
 
@@ -358,15 +376,11 @@ def transcribe_audio_segment(
         audio_slice.export(tmp_path, format="wav")
 
         # Transcribe with word timestamps
-        # Use initial_prompt with Arabic Quran text to bias the decoder
-        # toward Arabic output — without this, some fine-tuned models
-        # (e.g. IJyad/whisper-large-v3-Tarteel) produce English translations.
         whisper_segments, _info = model.transcribe(
             tmp_path,
             language=language,
             word_timestamps=True,
             task="transcribe",
-            initial_prompt="بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ",
         )
 
         # Collect text and words from the generator
