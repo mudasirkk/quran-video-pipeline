@@ -358,11 +358,15 @@ def transcribe_audio_segment(
         audio_slice.export(tmp_path, format="wav")
 
         # Transcribe with word timestamps
+        # Use initial_prompt with Arabic Quran text to bias the decoder
+        # toward Arabic output — without this, some fine-tuned models
+        # (e.g. IJyad/whisper-large-v3-Tarteel) produce English translations.
         whisper_segments, _info = model.transcribe(
             tmp_path,
             language=language,
             word_timestamps=True,
             task="transcribe",
+            initial_prompt="بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ",
         )
 
         # Collect text and words from the generator
