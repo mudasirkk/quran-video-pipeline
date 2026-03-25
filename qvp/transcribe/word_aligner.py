@@ -17,6 +17,8 @@ Output: list of AlignedWord with canonical text + transferred timestamps
 import re
 from dataclasses import dataclass, field
 
+from qvp.quran.text_utils import normalize_arabic
+
 
 # ─── Constants ──────────────────────────────────────────────────────
 
@@ -54,20 +56,11 @@ class AlignedWord:
 
 
 def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations."""
-    # Remove tatweel (kashida, U+0640)
-    text = text.replace("\u0640", "")
-    # Remove tashkeel (diacritical marks) and superscript alef
-    text = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", text)
-    # Normalize alef variations to plain alef
-    text = re.sub(r"[إأآٱ]", "ا", text)
-    # Normalize taa marbuta to haa
-    text = text.replace("ة", "ه")
-    # Normalize alef maqsura to yaa
-    text = text.replace("ى", "ي")
-    # Collapse whitespace
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+    """Strip diacritics and normalize common Arabic character variations.
+
+    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``.
+    """
+    return normalize_arabic(text)
 
 
 # ─── Similarity ─────────────────────────────────────────────────────
@@ -78,11 +71,12 @@ def _word_similarity(word_a: str, word_b: str) -> float:
     Compute normalized Levenshtein similarity between two Arabic words.
 
     Both words are normalized (diacritics stripped) before comparison.
+    Uses rapidfuzz (C++ backed) for faster computation.
 
     Returns:
         Similarity score 0.0–1.0.
     """
-    import Levenshtein
+    from rapidfuzz.fuzz import ratio as fuzz_ratio
 
     norm_a = _normalize_arabic(word_a)
     norm_b = _normalize_arabic(word_b)
@@ -90,7 +84,8 @@ def _word_similarity(word_a: str, word_b: str) -> float:
     if not norm_a or not norm_b:
         return 0.0
 
-    return Levenshtein.ratio(norm_a, norm_b)
+    # rapidfuzz returns 0-100, convert to 0.0-1.0
+    return fuzz_ratio(norm_a, norm_b) / 100.0
 
 
 def _build_cost_matrix(

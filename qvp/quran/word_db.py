@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 
 from qvp.quran.api import get_ayah, get_ayah_count, get_surah_ayahs
+from qvp.quran.text_utils import normalize_arabic
 
 # Unicode ranges for Arabic diacritics / tashkeel
 _TASHKEEL_RE = re.compile(
@@ -118,8 +119,8 @@ def word_count(surah: int, ayah: int) -> int:
 def normalize_word(word: str) -> str:
     """Strip diacritics and normalize an Arabic word for fuzzy matching.
 
-    Removes tashkeel, normalises alef/taa-marbuta/alef-maqsura
-    variations, and strips the tatweel (kashida) character.
+    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``
+    which provides identical normalization with LRU caching.
 
     Args:
         word: Arabic word (may include diacritics).
@@ -127,16 +128,4 @@ def normalize_word(word: str) -> str:
     Returns:
         Normalised word suitable for Levenshtein comparison.
     """
-    # Remove tatweel
-    text = word.replace("\u0640", "")
-    # Remove tashkeel
-    text = _TASHKEEL_RE.sub("", text)
-    # Normalise alef variants → plain alef
-    text = re.sub(r"[إأآٱ]", "ا", text)
-    # Taa marbuta → haa
-    text = text.replace("ة", "ه")
-    # Alef maqsura → yaa
-    text = text.replace("ى", "ي")
-    # Collapse whitespace
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+    return normalize_arabic(word)

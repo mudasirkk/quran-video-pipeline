@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 
 from pydub import AudioSegment
 
+from qvp.quran.text_utils import normalize_arabic, text_contains_phrase
+
 
 # ─── Known phrases for classification ────────────────────────────────
 
@@ -118,28 +120,17 @@ class ClassifiedSegment:
 
 
 def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations."""
-    import re
+    """Strip diacritics and normalize common Arabic character variations.
 
-    # Remove tatweel (kashida, U+0640)
-    text = text.replace("\u0640", "")
-    # Remove tashkeel (diacritical marks) and superscript alef
-    text = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", text)
-    # Normalize alef variations to plain alef
-    text = re.sub(r"[إأآٱ]", "ا", text)
-    # Normalize taa marbuta to haa
-    text = text.replace("ة", "ه")
-    # Normalize alef maqsura to yaa
-    text = text.replace("ى", "ي")
-    # Collapse whitespace
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
+    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``.
+    Kept as a local alias for backward compatibility with tests.
+    """
+    return normalize_arabic(text)
 
 
 def _text_contains_phrase(text: str, phrases: list[str]) -> bool:
     """Check if normalized text contains any of the normalized phrases."""
-    norm_text = _normalize_arabic(text)
-    return any(_normalize_arabic(p) in norm_text for p in phrases)
+    return text_contains_phrase(text, phrases)
 
 
 def classify_segment(
