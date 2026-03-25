@@ -362,6 +362,7 @@ def transcribe_audio_segment(
             tmp_path,
             language=language,
             word_timestamps=True,
+            task="transcribe",
         )
 
         # Collect text and words from the generator
@@ -465,16 +466,11 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
             print(f"      -> {text[:80]}{'...' if len(text) > 80 else ''}")
         transcriptions.append((text, words))
 
-    # Free Whisper model and GPU memory before continuing
-    del model
-    import gc
-    gc.collect()
-    try:
-        import torch
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-    except ImportError:
-        pass
+    # Release reference to Whisper model – do NOT use `del` + gc.collect()
+    # because CTranslate2's CUDA destructor can crash (0xC0000005) on Windows
+    # when forced to run synchronously.  Setting to None drops the reference;
+    # Python's GC will reclaim it later without the immediate native teardown.
+    model = None
 
     # Classify all segments
     classified = classify_segments(segments, transcriptions)

@@ -134,6 +134,7 @@ def run_ffmpeg_compose(
     audio_file: str,
     output_file: str,
     config: dict,
+    background: dict | None = None,
 ) -> str:
     """
     Execute FFmpeg to compose frames + audio into a video.
@@ -146,12 +147,21 @@ def run_ffmpeg_compose(
     4. Encodes audio with AAC (configurable bitrate)
     5. Writes an MP4 with ``faststart`` for streaming
 
+    When *background* has ``type == "video"``, the overlay frames (PNGs
+    with alpha) are composited on top of the looping background video.
+    For ``type == "image"`` or ``type == "theme"`` (or *None*), the
+    standard concat-demuxer pipeline is used — the image background is
+    already baked into the rendered frames.
+
     Args:
         frame_list_file: Path to concat demuxer text file.
         audio_file: Path to audio file (WAV).
         output_file: Path for the output MP4.
         config: Full pipeline config dict — reads ``output`` and
             ``visuals`` sections for codec/quality settings.
+        background: Optional background config dict with at least a
+            ``type`` key (``"video"``, ``"image"``, or ``"theme"``).
+            For ``type == "video"`` a ``path`` key is also required.
 
     Returns:
         *output_file* on success.
@@ -166,25 +176,58 @@ def run_ffmpeg_compose(
     visuals_cfg = config.get("visuals", {})
     fps = visuals_cfg.get("fps", 30)
 
-    cmd = [
-        ffmpeg_path,
-        "-f", "concat",
-        "-safe", "0",
-        "-i", frame_list_file,
-        "-i", audio_file,
-        "-r", str(fps),
-        "-c:v", output_cfg.get("video_codec", "libx264"),
-        "-preset", output_cfg.get("video_preset", "medium"),
-        "-crf", str(output_cfg.get("video_crf", 18)),
-        "-b:v", output_cfg.get("video_bitrate", "4000k"),
-        "-c:a", output_cfg.get("audio_codec", "aac"),
-        "-b:a", output_cfg.get("audio_bitrate", "192k"),
-        "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart",
-        "-shortest",
-        "-y",
-        output_file,
-    ]
+    if background and background.get("type") == "video":
+        # Overlay transparent PNG frames on top of a looping background video
+        bg_path = background["path"]
+        cmd = [
+            ffmpeg_path,
+            "-stream_loop", "-1",           # Loop background video if shorter than audio
+            "-i", bg_path,                  # Input 0: background video
+            "-f", "concat", "-safe", "0",
+            "-i", frame_list_file,          # Input 1: ayah overlay frames (PNG with alpha)
+            "-i", audio_file,               # Input 2: audio
+            "-filter_complex",
+            (
+                "[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,"
+                "pad=1920:1080:(ow-iw)/2:(oh-ih)/2[bg];"
+                "[bg][1:v]overlay=0:0:shortest=1[out]"
+            ),
+            "-map", "[out]",
+            "-map", "2:a",
+            "-r", str(fps),
+            "-c:v", output_cfg.get("video_codec", "libx264"),
+            "-preset", output_cfg.get("video_preset", "medium"),
+            "-crf", str(output_cfg.get("video_crf", 18)),
+            "-pix_fmt", "yuv420p",
+            "-c:a", output_cfg.get("audio_codec", "aac"),
+            "-b:a", output_cfg.get("audio_bitrate", "192k"),
+            "-movflags", "+faststart",
+            "-shortest",
+            "-y",
+            output_file,
+        ]
+    else:
+        # Default path: image/theme background already baked into frames,
+        # or no background specified — use standard concat demuxer pipeline
+        cmd = [
+            ffmpeg_path,
+            "-f", "concat",
+            "-safe", "0",
+            "-i", frame_list_file,
+            "-i", audio_file,
+            "-r", str(fps),
+            "-c:v", output_cfg.get("video_codec", "libx264"),
+            "-preset", output_cfg.get("video_preset", "medium"),
+            "-crf", str(output_cfg.get("video_crf", 18)),
+            "-b:v", output_cfg.get("video_bitrate", "4000k"),
+            "-c:a", output_cfg.get("audio_codec", "aac"),
+            "-b:a", output_cfg.get("audio_bitrate", "192k"),
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            "-shortest",
+            "-y",
+            output_file,
+        ]
 
     logger.info("Running FFmpeg: %s", " ".join(cmd))
 

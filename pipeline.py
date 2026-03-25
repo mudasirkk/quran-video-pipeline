@@ -205,6 +205,11 @@ def run_pipeline(config, start_stage=1):
                 )
                 ayah_timelines.append(timeline)
 
+        # Populate English translations (Sahih International)
+        from qvp.quran.api import get_english
+        for timeline in ayah_timelines:
+            timeline["english"] = get_english(timeline["surah"], timeline["ayah"])
+
         clean_timeline = {"ayahs": ayah_timelines}
 
         # ── Checkpoint 2: Review ────────────────────────────

@@ -129,6 +129,72 @@
             <button class="btn btn--sm" id="btn-save-theme">Save as Custom Theme</button>
             <button class="btn btn--sm" id="btn-reset">Reset to Preset</button>
         </div>
+
+        <hr class="divider">
+
+        <!-- Background Selection -->
+        <h3>Background</h3>
+        <div class="bg-controls">
+            <div style="margin-bottom: 12px;">
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="radio" name="bg_type" value="theme" checked onchange="window.QVP.updateBgType(this.value)">
+                    Theme (use theme colors/gradient)
+                </label>
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="radio" name="bg_type" value="image" onchange="window.QVP.updateBgType(this.value)">
+                    Image
+                </label>
+                <label style="display: block; margin-bottom: 8px;">
+                    <input type="radio" name="bg_type" value="video" onchange="window.QVP.updateBgType(this.value)">
+                    Video
+                </label>
+            </div>
+            <div id="bg-file-input" style="display: none; margin-bottom: 12px;">
+                <label>File path:</label>
+                <input type="text" id="bg-path" placeholder="path/to/background.jpg or .mp4"
+                       style="width: 100%; padding: 6px; margin-top: 4px; border: 1px solid #444; border-radius: 4px; background: #1a1a2e; color: #eee;"
+                       onchange="window.QVP.updateBgPath(this.value)">
+                <small style="color: #888;">Video backgrounds loop if shorter than audio</small>
+            </div>
+        </div>
+
+        <!-- Text Display -->
+        <h3>Text Display</h3>
+        <div class="text-display-controls">
+            <select id="display-text" onchange="window.QVP.updateDisplayText(this.value)"
+                    style="width: 100%; padding: 6px; border: 1px solid #444; border-radius: 4px; background: #1a1a2e; color: #eee;">
+                <option value="both" selected>Arabic + English Translation</option>
+                <option value="arabic">Arabic Only</option>
+                <option value="translation">English Translation Only</option>
+            </select>
+        </div>
+
+        <!-- Text Position -->
+        <h3>Text Position</h3>
+        <div class="text-position-controls">
+            <select id="text-position" onchange="window.QVP.updateTextPosition(this.value)"
+                    style="width: 100%; padding: 6px; border: 1px solid #444; border-radius: 4px; background: #1a1a2e; color: #eee;">
+                <option value="top">Top</option>
+                <option value="center" selected>Center</option>
+                <option value="bottom">Bottom</option>
+            </select>
+        </div>
+
+        <!-- Text Background Panel -->
+        <h3>Text Background Panel</h3>
+        <div class="text-bg-controls">
+            <div style="margin-bottom: 8px;">
+                <label>Panel Opacity: <span id="bg-opacity-val">0.0</span></label>
+                <input type="range" id="text-bg-opacity" min="0" max="1" step="0.05" value="0"
+                       style="width: 100%;"
+                       oninput="document.getElementById('bg-opacity-val').textContent = this.value; window.QVP.updateTextBgOpacity(parseFloat(this.value))">
+            </div>
+            <div>
+                <label>Panel Color:</label>
+                <input type="color" id="text-bg-color" value="#000000"
+                       onchange="window.QVP.updateTextBgColor(this.value)">
+            </div>
+        </div>
     </div>
 
     <!-- Right panel: live preview -->

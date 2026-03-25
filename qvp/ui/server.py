@@ -172,6 +172,25 @@ def _create_app() -> Flask:
     def api_submit():
         payload = request.get_json(silent=True) or {}
         _state.result = payload.get("data", _state.data)
+
+        # Extract overlay settings and merge into config visuals
+        visuals_overlay = {}
+        if "background" in payload:
+            visuals_overlay["background"] = payload["background"]
+        if "display_text" in payload:
+            visuals_overlay["display_text"] = payload["display_text"]
+        if "text_position" in payload:
+            visuals_overlay["text_position"] = payload["text_position"]
+        if "text_bg_opacity" in payload:
+            visuals_overlay["text_bg_opacity"] = payload["text_bg_opacity"]
+        if "text_bg_color" in payload:
+            visuals_overlay["text_bg_color"] = payload["text_bg_color"]
+
+        if visuals_overlay:
+            if "visuals" not in _state.config:
+                _state.config["visuals"] = {}
+            _state.config["visuals"].update(visuals_overlay)
+
         _state.submitted.set()
         return jsonify({"status": "ok"})
 

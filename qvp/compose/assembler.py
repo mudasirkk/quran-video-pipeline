@@ -266,7 +266,11 @@ def compose_videos(
             print(f"    Frames: {frame_count} ({frame_count / fps:.1f}s at {fps}fps)")
 
             # Compose video
-            run_ffmpeg_compose(frame_list_path, audio_seg_path, output_path, config)
+            background = config.get("visuals", {}).get("background", {})
+            run_ffmpeg_compose(
+                frame_list_path, audio_seg_path, output_path, config,
+                background=background,
+            )
 
             output_files.append(output_path)
             print(f"    \u2192 {output_path}")

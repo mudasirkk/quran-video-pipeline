@@ -15,6 +15,11 @@
 
     var currentTheme = {};
     var previewDebounceTimer = null;
+    var bgConfig = { type: "theme", path: "" };
+    var displayText = "both";
+    var textPosition = "center";
+    var textBgOpacity = 0.0;
+    var textBgColor = "#000000";
 
     // ── Init ────────────────────────────────────────────────────
 
@@ -161,6 +166,34 @@
         if (msEl) msEl.addEventListener("change", updateTrans);
     }
 
+    // ── Background / text controls (exposed on window.QVP) ────
+
+    window.QVP.updateBgType = function (type) {
+        var fileInput = document.getElementById("bg-file-input");
+        if (fileInput) fileInput.style.display = (type === "theme") ? "none" : "block";
+        bgConfig.type = type;
+    };
+
+    window.QVP.updateBgPath = function (path) {
+        bgConfig.path = path;
+    };
+
+    window.QVP.updateDisplayText = function (value) {
+        displayText = value;
+    };
+
+    window.QVP.updateTextPosition = function (value) {
+        textPosition = value;
+    };
+
+    window.QVP.updateTextBgOpacity = function (value) {
+        textBgOpacity = value;
+    };
+
+    window.QVP.updateTextBgColor = function (value) {
+        textBgColor = value;
+    };
+
     // ── Actions ─────────────────────────────────────────────────
 
     function initActions() {
@@ -215,10 +248,17 @@
             btn.disabled = true;
             btn.textContent = "Applying theme...";
 
+            var submitPayload = { data: currentTheme };
+            submitPayload.background = bgConfig;
+            submitPayload.display_text = displayText;
+            submitPayload.text_position = textPosition;
+            submitPayload.text_bg_opacity = textBgOpacity;
+            submitPayload.text_bg_color = textBgColor;
+
             fetch("/api/submit", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ data: currentTheme }),
+                body: JSON.stringify(submitPayload),
             })
             .then(function (r) { return r.json(); })
             .then(function () {

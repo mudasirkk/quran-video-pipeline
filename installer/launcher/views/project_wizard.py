@@ -1141,12 +1141,14 @@ class _StepOutput(customtkinter.CTkFrame):
         ).pack(anchor="w", pady=(0, 3))
 
         self._quality_var = customtkinter.StringVar(value="Balanced (recommended)")
-        customtkinter.CTkOptionMenu(
+        self._quality_menu = customtkinter.CTkOptionMenu(
             form,
             variable=self._quality_var,
             values=["Fast (preview)", "Balanced (recommended)", "High Quality (slow)"],
             width=280,
-        ).pack(anchor="w", pady=(0, 15))
+            command=lambda _: self._update_summary(),
+        )
+        self._quality_menu.pack(anchor="w", pady=(0, 15))
 
         # Summary card
         self._summary_frame = customtkinter.CTkFrame(form, corner_radius=10)

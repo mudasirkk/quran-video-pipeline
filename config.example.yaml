@@ -120,7 +120,8 @@ mistakes:
 # --- Visuals ---
 visuals:
   resolution: [1920, 1080]      # 16:9 landscape
-  fps: 30
+  fps: 30                        # Frames per second (15 = fast preview, 30 = standard)
+  frame_quality: 95              # JPEG save quality 1-100 (70 = fast, 90 = balanced, 95 = high)
   theme: "midnight-navy"        # Theme name (from qvp/visuals/themes/) or "custom"
 
   # Transitions
@@ -145,12 +146,24 @@ visuals:
     easing: "ease-out"
 
   # Content toggles
-  show_translation: true        # English translation below Arabic
+  display_text: "both"          # "arabic" (Quran text only), "translation" (English only), "both" (Arabic + English)
   show_transliteration: false
   show_surah_badge: true
   show_ayah_number: true
   show_ornaments: true
   show_progress_bar: true
+
+  # Background source
+  background:
+    type: "theme"               # "theme" (use theme colors/gradient), "image", or "video"
+    path: ""                    # Path to image or video file (used when type is "image" or "video")
+    # Video backgrounds loop if shorter than audio, cut if longer
+
+  # Text overlay positioning & transparency
+  text_position: "center"       # "top", "center", "bottom"
+  text_opacity: 1.0             # Text opacity: 0.0 (fully transparent) to 1.0 (fully opaque)
+  text_bg_opacity: 0.0          # Semi-transparent panel behind text: 0.0 (none) to 1.0 (solid)
+  text_bg_color: "#000000"      # Color of the panel behind text
 
 # --- Output ---
 output:

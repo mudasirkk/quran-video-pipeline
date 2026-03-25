@@ -24,16 +24,22 @@ _VIDEO_QUALITY_MAP: Dict[str, Dict[str, Any]] = {
         "video_preset": "fast",
         "video_crf": 23,
         "video_bitrate": "2000k",
+        "fps": 15,
+        "frame_quality": 70,
     },
     "balanced": {
         "video_preset": "medium",
         "video_crf": 18,
         "video_bitrate": "4000k",
+        "fps": 30,
+        "frame_quality": 90,
     },
     "high": {
         "video_preset": "slow",
         "video_crf": 15,
         "video_bitrate": "6000k",
+        "fps": 30,
+        "frame_quality": 95,
     },
 }
 
@@ -235,17 +241,20 @@ def build_config_yaml(project_config: ProjectConfig, output_path: str) -> str:
         config["audio_effects"]["reciter"] = profile
     # Otherwise keep the universal defaults from the template.
 
-    # ---- Visuals ----
-    config.setdefault("visuals", {})
-    config["visuals"]["theme"] = project_config.theme
-    config["visuals"].setdefault("resolution", [1920, 1080])
-    config["visuals"].setdefault("fps", 30)
-
-    # ---- Output ----
+    # ---- Output / Quality ----
     quality = _VIDEO_QUALITY_MAP.get(
         project_config.video_quality,
         _VIDEO_QUALITY_MAP["balanced"],
     )
+
+    # ---- Visuals ----
+    config.setdefault("visuals", {})
+    config["visuals"]["theme"] = project_config.theme
+    config["visuals"].setdefault("resolution", [1920, 1080])
+    config["visuals"]["fps"] = quality["fps"]
+    config["visuals"]["frame_quality"] = quality["frame_quality"]
+
+    # ---- Output ----
     config.setdefault("output", {})
     config["output"]["directory"] = project_config.output_dir
     config["output"].setdefault(

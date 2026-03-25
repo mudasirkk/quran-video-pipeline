@@ -141,8 +141,17 @@ def _font(theme: dict, key: str, size_key: str) -> ImageFont.FreeTypeFont:
 _bg_cache: dict[tuple, Image.Image] = {}
 
 
-def _bg_cache_key(theme: dict) -> tuple:
+def _bg_cache_key(theme: dict, config: dict | None = None) -> tuple:
     """Build a hashable cache key from the theme's background-relevant colors."""
+    # Include background type/path in the cache key when applicable
+    if config:
+        bg_cfg = config.get("visuals", {}).get("background", {})
+        bg_type = bg_cfg.get("type", "theme")
+        if bg_type == "image":
+            return ("image", bg_cfg.get("path", ""))
+        if bg_type == "video":
+            return ("video",)
+
     colors = theme.get("colors", {})
     bg = colors.get("background", "#050d1a")
     gradient = colors.get("background_gradient", {})
@@ -156,12 +165,43 @@ def _bg_cache_key(theme: dict) -> tuple:
     return (bg,)
 
 
-def render_background(theme: dict) -> Image.Image:
+def render_background(theme: dict, config: dict | None = None) -> Image.Image:
     """
     Render the frame background from theme settings.
 
-    Supports solid color and radial gradient backgrounds.
+    Supports solid color, radial gradient, user image, and transparent
+    video backgrounds.
     """
+    # Check config for background type overrides
+    if config:
+        bg_cfg = config.get("visuals", {}).get("background", {})
+        bg_type = bg_cfg.get("type", "theme")
+
+        if bg_type == "image":
+            # Load user image and resize to cover 1920x1080
+            img_path = bg_cfg.get("path", "")
+            if img_path and os.path.isfile(img_path):
+                user_img = Image.open(img_path).convert("RGB")
+                # Cover mode: scale up so the image fully covers the frame,
+                # then center-crop to 1920x1080
+                src_w, src_h = user_img.size
+                scale = max(FRAME_WIDTH / src_w, FRAME_HEIGHT / src_h)
+                new_w = int(src_w * scale)
+                new_h = int(src_h * scale)
+                user_img = user_img.resize((new_w, new_h), Image.LANCZOS)
+                # Center-crop
+                left = (new_w - FRAME_WIDTH) // 2
+                top = (new_h - FRAME_HEIGHT) // 2
+                user_img = user_img.crop((left, top, left + FRAME_WIDTH, top + FRAME_HEIGHT))
+                return user_img
+            else:
+                logger.warning("Background image not found: %s -- falling back to theme", img_path)
+
+        elif bg_type == "video":
+            # Return a transparent RGBA image; video compositing happens in Stage 5
+            return Image.new("RGBA", (FRAME_WIDTH, FRAME_HEIGHT), (0, 0, 0, 0))
+
+    # Default theme-based background (solid or gradient)
     colors = theme.get("colors", {})
     bg_color = _hex_to_rgb(colors.get("background", "#050d1a"))
     img = Image.new("RGB", (FRAME_WIDTH, FRAME_HEIGHT), bg_color)
@@ -200,11 +240,11 @@ def render_background(theme: dict) -> Image.Image:
     return img
 
 
-def _get_cached_background(theme: dict) -> Image.Image:
+def _get_cached_background(theme: dict, config: dict | None = None) -> Image.Image:
     """Return cached background image, rendering only on first call per theme."""
-    key = _bg_cache_key(theme)
+    key = _bg_cache_key(theme, config)
     if key not in _bg_cache:
-        _bg_cache[key] = render_background(theme)
+        _bg_cache[key] = render_background(theme, config)
     return _bg_cache[key].copy()
 
 
@@ -404,6 +444,7 @@ def _build_base_frame(
     total_ayahs: int,
     english_text: str,
     layout_cache: LayoutResult,
+    config: dict | None = None,
 ) -> Image.Image:
     """
     Build the static base frame for an ayah, containing all elements that
@@ -420,7 +461,19 @@ def _build_base_frame(
     The per-frame loop copies this base and overdraws only the active word,
     its glow/underline, and the progress bar.
     """
-    img = _get_cached_background(theme)
+    # Visuals config for display_text, text_position, opacity, etc.
+    visuals_cfg = config.get("visuals", {}) if config else {}
+    display_text = visuals_cfg.get("display_text", "both")
+    text_position = visuals_cfg.get("text_position", "center")
+    text_opacity = visuals_cfg.get("text_opacity", 1.0)
+    text_bg_opacity = visuals_cfg.get("text_bg_opacity", 0.0)
+    text_bg_color = visuals_cfg.get("text_bg_color", "#000000")
+
+    img = _get_cached_background(theme, config)
+
+    # Keep RGBA mode when background is RGBA (video backgrounds)
+    frame_is_rgba = img.mode == "RGBA"
+
     draw = ImageDraw.Draw(img)
 
     layout_cfg = theme.get("layout", {})
@@ -433,17 +486,30 @@ def _build_base_frame(
     # Marker color: use theme's marker_color if available, else muted gold/amber
     marker_color = _color(theme, "ayah_marker", "#b8963e")
 
+    # Apply text opacity to colors
+    if text_opacity < 1.0:
+        alpha = int(text_opacity * 255)
+        upcoming_color = (*upcoming_color, alpha)
+        marker_color = (*marker_color, alpha)
+
+    # Calculate Y offset based on text_position
+    y_offset = 0
+    if text_position == "top":
+        y_offset = -200
+    elif text_position == "bottom":
+        y_offset = 200
+
     # Draw ornaments
     if layout_cfg.get("show_ornaments", True):
         ornament_color = _color(theme, "ornament", "#2a5080")
         ornament_width = layout_cfg.get("ornament_width", 300)
         # Top ornament: just above the text
         top_orn_y = layout_cache.top_y - 20 if layout_cache.top_y > 30 else 62
-        _draw_ornament(draw, top_orn_y, ornament_color, ornament_width)
+        _draw_ornament(draw, top_orn_y + y_offset, ornament_color, ornament_width)
         # Bottom ornament: below the text
         bottom_orn_y = layout_cache.top_y + layout_cache.total_height + 20
-        if bottom_orn_y < FRAME_HEIGHT - 150:
-            _draw_ornament(draw, bottom_orn_y, ornament_color, ornament_width)
+        if bottom_orn_y + y_offset < FRAME_HEIGHT - 150:
+            _draw_ornament(draw, bottom_orn_y + y_offset, ornament_color, ornament_width)
 
     # Draw surah badge
     if layout_cfg.get("show_surah_badge", True) and surah_name:
@@ -465,27 +531,72 @@ def _build_base_frame(
         num_text, nx, ny = layout_ayah_number(ayah_num, total_ayahs, num_font)
         draw.text((nx, ny), num_text, fill=num_color, font=num_font)
 
+    # ── Text background panel ──────────────────────────────────────
+    # Compute bounding box of all text elements and draw a semi-transparent
+    # panel behind them before rendering text.
+    if text_bg_opacity > 0:
+        text_left, text_top = FRAME_WIDTH, FRAME_HEIGHT
+        text_right, text_bottom = 0, 0
+
+        # Bounding box from Arabic words
+        real_word_count = len(words)
+        if display_text in ("both", "arabic"):
+            for i, wp in enumerate(layout_cache.words):
+                w, h = measure_text(wp.display_text, arabic_font)
+                text_left = min(text_left, wp.x)
+                text_top = min(text_top, wp.y + y_offset)
+                text_right = max(text_right, wp.x + w)
+                text_bottom = max(text_bottom, wp.y + y_offset + h)
+
+        # Bounding box from English text
+        if display_text in ("both", "translation") and english_text:
+            eng_font = _font(theme, "english_font", "english_size")
+            eng_y_pos = layout_cfg.get("english_vertical_position", 0.72)
+            eng_w, eng_h = measure_text(english_text, eng_font)
+            eng_x = (FRAME_WIDTH - eng_w) // 2
+            eng_y = int(FRAME_HEIGHT * eng_y_pos) - eng_h // 2 + y_offset
+            text_left = min(text_left, eng_x)
+            text_top = min(text_top, eng_y)
+            text_right = max(text_right, eng_x + eng_w)
+            text_bottom = max(text_bottom, eng_y + eng_h)
+
+        # Only draw panel if we have a valid bounding box
+        if text_right > text_left and text_bottom > text_top:
+            overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            draw_overlay = ImageDraw.Draw(overlay)
+            r, g, b = int(text_bg_color[1:3], 16), int(text_bg_color[3:5], 16), int(text_bg_color[5:7], 16)
+            alpha = int(text_bg_opacity * 255)
+            panel_rect = [text_left - 40, text_top - 30, text_right + 40, text_bottom + 30]
+            draw_overlay.rounded_rectangle(panel_rect, radius=20, fill=(r, g, b, alpha))
+            img = Image.alpha_composite(img.convert("RGBA"), overlay)
+            if not frame_is_rgba:
+                img = img.convert("RGB")
+            draw = ImageDraw.Draw(img)
+
     # Draw all words in upcoming color + marker in marker color
     # The layout_cache includes the ayah marker as the last word position
     # (if ayah_num was passed to layout_ayah_words). Real word count is
     # len(words); anything beyond that is the marker.
     real_word_count = len(words)
-    for i, wp in enumerate(layout_cache.words):
-        if i >= real_word_count:
-            # This is the ayah ending marker — draw in marker color
-            _draw_word(draw, wp.display_text, wp.x, wp.y, marker_color, arabic_font)
-        else:
-            _draw_word(draw, wp.display_text, wp.x, wp.y, upcoming_color, arabic_font)
+    if display_text in ("both", "arabic"):
+        for i, wp in enumerate(layout_cache.words):
+            if i >= real_word_count:
+                # This is the ayah ending marker — draw in marker color
+                _draw_word(draw, wp.display_text, wp.x, wp.y + y_offset, marker_color, arabic_font)
+            else:
+                _draw_word(draw, wp.display_text, wp.x, wp.y + y_offset, upcoming_color, arabic_font)
 
     # Draw English translation
-    if layout_cfg.get("show_translation", True) and english_text:
+    if display_text in ("both", "translation") and english_text:
         eng_font = _font(theme, "english_font", "english_size")
         eng_color = _color(theme, "english_text", "#5a7090")
+        if text_opacity < 1.0:
+            eng_color = (*eng_color, int(text_opacity * 255))
         eng_y_pos = layout_cfg.get("english_vertical_position", 0.72)
         eng_display = english_text
         eng_w, eng_h = measure_text(eng_display, eng_font)
         eng_x = (FRAME_WIDTH - eng_w) // 2
-        eng_y = int(FRAME_HEIGHT * eng_y_pos) - eng_h // 2
+        eng_y = int(FRAME_HEIGHT * eng_y_pos) - eng_h // 2 + y_offset
         draw.text((eng_x, eng_y), eng_display, fill=eng_color, font=eng_font)
 
     return img
@@ -505,6 +616,7 @@ def render_ayah_frame(
     overall_progress: float = 0.0,
     layout_cache: LayoutResult | None = None,
     base_frame: Image.Image | None = None,
+    config: dict | None = None,
 ) -> Image.Image:
     """
     Render a single video frame showing the current state of ayah recitation.
@@ -524,10 +636,24 @@ def render_ayah_frame(
         overall_progress: Overall progress (0.0-1.0) for progress bar.
         layout_cache: Pre-computed layout (avoids re-computing every frame).
         base_frame: Pre-built base frame from ``_build_base_frame()``.
+        config: Full pipeline config dict (for display_text, text_position, etc.).
 
     Returns:
-        PIL Image (1920x1080 RGB).
+        PIL Image (1920x1080 RGB or RGBA for video backgrounds).
     """
+    # Visuals config for display_text, text_position, opacity
+    visuals_cfg = config.get("visuals", {}) if config else {}
+    display_text = visuals_cfg.get("display_text", "both")
+    text_position = visuals_cfg.get("text_position", "center")
+    text_opacity = visuals_cfg.get("text_opacity", 1.0)
+
+    # Calculate Y offset based on text_position
+    y_offset = 0
+    if text_position == "top":
+        y_offset = -200
+    elif text_position == "bottom":
+        y_offset = 200
+
     layout_cfg = theme.get("layout", {})
     typo = theme.get("typography", {})
     colors = theme.get("colors", {})
@@ -552,6 +678,8 @@ def render_ayah_frame(
 
     # Color config
     active_color = _color(theme, "arabic_active", "#e8d5a3")
+    if text_opacity < 1.0:
+        active_color = (*active_color, int(text_opacity * 255))
 
     # ── Fast path: use pre-built base frame ──────────────────────
     if base_frame is not None:
@@ -559,12 +687,13 @@ def render_ayah_frame(
         draw = ImageDraw.Draw(img)
 
         # Find and overdraw only the active word
-        active_idx = get_active_word_index(highlights)
-        if active_idx is not None and active_idx < len(layout_cache.words):
-            wp = layout_cache.words[active_idx]
+        if display_text in ("both", "arabic"):
+            active_idx = get_active_word_index(highlights)
+            if active_idx is not None and active_idx < len(layout_cache.words):
+                wp = layout_cache.words[active_idx]
 
-            # Overdraw the active word in active color (no underline)
-            _draw_word(draw, wp.display_text, wp.x, wp.y, active_color, arabic_font)
+                # Overdraw the active word in active color (no underline)
+                _draw_word(draw, wp.display_text, wp.x, wp.y + y_offset, active_color, arabic_font)
 
         # Draw progress bar
         if layout_cfg.get("show_progress_bar", True):
@@ -575,21 +704,27 @@ def render_ayah_frame(
         return img
 
     # ── Slow path: full render (used for transition snapshots etc.) ──
-    img = _get_cached_background(theme)
+    img = _get_cached_background(theme, config)
+    frame_is_rgba = img.mode == "RGBA"
     draw = ImageDraw.Draw(img)
 
     upcoming_color = _color(theme, "arabic_upcoming", "#5a6a80")
     marker_color = _color(theme, "ayah_marker", "#b8963e")
+
+    if text_opacity < 1.0:
+        alpha = int(text_opacity * 255)
+        upcoming_color = (*upcoming_color, alpha)
+        marker_color = (*marker_color, alpha)
 
     # Draw ornaments
     if layout_cfg.get("show_ornaments", True):
         ornament_color = _color(theme, "ornament", "#2a5080")
         ornament_width = layout_cfg.get("ornament_width", 300)
         top_orn_y = layout_cache.top_y - 20 if layout_cache.top_y > 30 else 62
-        _draw_ornament(draw, top_orn_y, ornament_color, ornament_width)
+        _draw_ornament(draw, top_orn_y + y_offset, ornament_color, ornament_width)
         bottom_orn_y = layout_cache.top_y + layout_cache.total_height + 20
-        if bottom_orn_y < FRAME_HEIGHT - 150:
-            _draw_ornament(draw, bottom_orn_y, ornament_color, ornament_width)
+        if bottom_orn_y + y_offset < FRAME_HEIGHT - 150:
+            _draw_ornament(draw, bottom_orn_y + y_offset, ornament_color, ornament_width)
 
     # Draw surah badge
     if layout_cfg.get("show_surah_badge", True) and surah_name:
@@ -612,36 +747,39 @@ def render_ayah_frame(
         draw.text((nx, ny), num_text, fill=num_color, font=num_font)
 
     # Draw each word
-    real_word_count = len(words)
-    for i, wp in enumerate(layout_cache.words):
-        if i >= real_word_count:
-            # Ayah ending marker — always in marker color
-            _draw_word(draw, wp.display_text, wp.x, wp.y, marker_color, arabic_font)
-            continue
+    if display_text in ("both", "arabic"):
+        real_word_count = len(words)
+        for i, wp in enumerate(layout_cache.words):
+            if i >= real_word_count:
+                # Ayah ending marker — always in marker color
+                _draw_word(draw, wp.display_text, wp.x, wp.y + y_offset, marker_color, arabic_font)
+                continue
 
-        if i >= len(highlights):
-            break
+            if i >= len(highlights):
+                break
 
-        h = highlights[i]
+            h = highlights[i]
 
-        # Only ACTIVE gets distinct color; PASSED uses upcoming_color
-        if h.state == WordState.ACTIVE:
-            word_color = active_color
-        else:
-            word_color = upcoming_color
+            # Only ACTIVE gets distinct color; PASSED uses upcoming_color
+            if h.state == WordState.ACTIVE:
+                word_color = active_color
+            else:
+                word_color = upcoming_color
 
-        # Draw the word text (active word in active color, others in upcoming)
-        _draw_word(draw, wp.display_text, wp.x, wp.y, word_color, arabic_font)
+            # Draw the word text (active word in active color, others in upcoming)
+            _draw_word(draw, wp.display_text, wp.x, wp.y + y_offset, word_color, arabic_font)
 
     # Draw English translation
-    if layout_cfg.get("show_translation", True) and english_text:
+    if display_text in ("both", "translation") and english_text:
         eng_font = _font(theme, "english_font", "english_size")
         eng_color = _color(theme, "english_text", "#5a7090")
+        if text_opacity < 1.0:
+            eng_color = (*eng_color, int(text_opacity * 255))
         eng_y_pos = layout_cfg.get("english_vertical_position", 0.72)
         eng_display = english_text
         eng_w, eng_h = measure_text(eng_display, eng_font)
         eng_x = (FRAME_WIDTH - eng_w) // 2
-        eng_y = int(FRAME_HEIGHT * eng_y_pos) - eng_h // 2
+        eng_y = int(FRAME_HEIGHT * eng_y_pos) - eng_h // 2 + y_offset
         draw.text((eng_x, eng_y), eng_display, fill=eng_color, font=eng_font)
 
     # Draw progress bar
@@ -766,13 +904,21 @@ def _precompute_layout(words: list[dict], theme: dict, ayah_num: int = 0) -> Lay
 # ─── Frame saving ─────────────────────────────────────────────────────
 
 
-def _save_frame(img: Image.Image, frame_dir: str, frame_idx: int) -> None:
-    """Save a single frame as a JPEG file."""
-    path = os.path.join(frame_dir, f"frame_{frame_idx:06d}.jpg")
-    # JPEG does not support alpha; convert RGBA to RGB if needed
-    if img.mode == "RGBA":
-        img = img.convert("RGB")
-    img.save(path, "JPEG", quality=95)
+def _save_frame(
+    img: Image.Image, frame_dir: str, frame_idx: int, quality: int = 95,
+    config: dict | None = None,
+) -> None:
+    """Save a single frame as JPEG or PNG (for video backgrounds with alpha)."""
+    bg_type = config.get("visuals", {}).get("background", {}).get("type", "theme") if config else "theme"
+    if bg_type == "video":
+        path = os.path.join(frame_dir, f"frame_{frame_idx:06d}.png")
+        img.save(path)
+    else:
+        path = os.path.join(frame_dir, f"frame_{frame_idx:06d}.jpg")
+        # JPEG does not support alpha; convert RGBA to RGB if needed
+        if img.mode == "RGBA":
+            img = img.convert("RGB")
+        img.save(path, "JPEG", quality=quality)
 
 
 # ─── Rakat-set grouping ───────────────────────────────────────────────
@@ -833,6 +979,8 @@ def _render_rakat_set_frames(
     ameen_style: str,
     global_ayah_offset: int,
     total_ayah_count: int,
+    frame_quality: int = 95,
+    config: dict | None = None,
 ) -> int:
     """
     Render all frames for one rakat set into *frame_dir*.
@@ -869,6 +1017,7 @@ def _render_rakat_set_frames(
         if words and layout:
             base = _build_base_frame(
                 words, theme, s_name, a_num, t_in_s, eng, layout,
+                config=config,
             )
         ayah_cache.append({
             "words": words, "layout": layout, "base_frame": base,
@@ -953,6 +1102,7 @@ def _render_rakat_set_frames(
                 overall_progress=progress,
                 layout_cache=ac["layout"],
                 base_frame=ac["base_frame"],
+                config=config,
             )
         else:
             # ── In a gap between ayahs ─────────────────────────
@@ -982,9 +1132,10 @@ def _render_rakat_set_frames(
                     total_ayahs=ac["total_in_surah"],
                     english_text=ac["english"],
                     overall_progress=0.0,
+                    config=config,
                 )
 
-        _save_frame(frame, frame_dir, frame_idx)
+        _save_frame(frame, frame_dir, frame_idx, quality=frame_quality, config=config)
         frame_idx += 1
         prev_frame = frame
 
@@ -1035,13 +1186,15 @@ def render_all_frames(
     Returns:
         List of frame directory paths (one per rakat set).
     """
-    fps = config.get("visuals", {}).get("fps", 30)
+    visuals_cfg = config.get("visuals", {})
+    fps = visuals_cfg.get("fps", 30)
+    frame_quality = visuals_cfg.get("frame_quality", 95)
     ms_per_frame = 1000.0 / fps
     output_dir = config.get("output", {}).get("directory", "output/")
     frames_base = os.path.join(output_dir, "frames")
     rakat_per_video = config.get("rakat_per_video", 2)
 
-    trans_cfg = config.get("visuals", {}).get("transitions", {})
+    trans_cfg = visuals_cfg.get("transitions", {})
     ameen_style = config.get("ameen", {}).get("style", "card")
 
     ayahs = clean_timeline.get("ayahs", [])
@@ -1074,6 +1227,8 @@ def render_all_frames(
             ameen_style,
             global_ayah_idx,
             total_ayah_count,
+            frame_quality=frame_quality,
+            config=config,
         )
 
         global_ayah_idx += len(group_ayahs)
