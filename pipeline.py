@@ -31,7 +31,41 @@ def load_config(path="config.yaml"):
         print(f"ERROR: {path} not found. Copy config.example.yaml to config.yaml and edit it.")
         sys.exit(1)
     with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        config = yaml.safe_load(f)
+    _validate_config(config, path)
+    return config
+
+
+def _validate_config(config, path="config.yaml"):
+    """Validate required config fields and types early."""
+    if not isinstance(config, dict):
+        print(f"ERROR: {path} is empty or invalid YAML.")
+        sys.exit(1)
+
+    # input_audio is the only hard requirement
+    if "input_audio" not in config:
+        print(f"ERROR: {path} missing required field 'input_audio'.")
+        sys.exit(1)
+
+    audio_path = config["input_audio"]
+    if not os.path.isfile(audio_path):
+        print(f"ERROR: Input audio file not found: {audio_path}")
+        sys.exit(1)
+
+    # Warn about common misconfigurations
+    visuals = config.get("visuals", {})
+    if not isinstance(visuals, dict):
+        print(f"WARNING: 'visuals' in {path} should be a mapping, got {type(visuals).__name__}")
+
+    render_mode = visuals.get("render_mode", "disk") if isinstance(visuals, dict) else "disk"
+    if render_mode not in ("disk", "pipe"):
+        print(f"WARNING: visuals.render_mode '{render_mode}' not recognized. Using 'disk'.")
+
+    review = config.get("review", {})
+    if isinstance(review, dict):
+        mode = review.get("mode", "always")
+        if mode not in ("auto", "always", "skip"):
+            print(f"WARNING: review.mode '{mode}' not recognized. Using 'always'.")
 
 
 def _load_checkpoint(config, filename):

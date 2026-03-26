@@ -56,14 +56,6 @@ class RakatBoundary:
 # ─── Detection logic ─────────────────────────────────────────────────
 
 
-def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations.
-
-    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``.
-    """
-    return normalize_arabic(text)
-
-
 def is_fatiha(text: str, min_matches: int = MIN_FATIHA_PHRASE_MATCHES) -> bool:
     """
     Check if text contains enough Al-Fatiha phrases to be considered
@@ -79,9 +71,9 @@ def is_fatiha(text: str, min_matches: int = MIN_FATIHA_PHRASE_MATCHES) -> bool:
     if not text or not text.strip():
         return False
 
-    norm_text = _normalize_arabic(text)
+    norm_text = normalize_arabic(text)
     matches = sum(
-        1 for phrase in AL_FATIHA_PHRASES if _normalize_arabic(phrase) in norm_text
+        1 for phrase in AL_FATIHA_PHRASES if normalize_arabic(phrase) in norm_text
     )
     return matches >= min_matches
 

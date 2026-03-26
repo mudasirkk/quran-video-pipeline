@@ -8,12 +8,12 @@ No audio files or Whisper model needed — uses synthetic word dicts.
 
 import pytest
 
+from qvp.quran.text_utils import normalize_arabic
 from qvp.transcribe.word_aligner import (
     AlignedWord,
     _build_cost_matrix,
     _fallback_even_distribution,
     _interpolate_gaps,
-    _normalize_arabic,
     _word_similarity,
     align_ayah_words,
     align_words,
@@ -43,16 +43,16 @@ def make_whisper_words(texts: list[str], start_s: float = 0.0, duration_s: float
 
 class TestNormalizeArabic:
     def test_strips_diacritics(self):
-        assert _normalize_arabic("بِسْمِ") == "بسم"
+        assert normalize_arabic("بِسْمِ") == "بسم"
 
     def test_normalizes_alef(self):
-        assert _normalize_arabic("إأآٱ") == "اااا"
+        assert normalize_arabic("إأآٱ") == "اااا"
 
     def test_normalizes_taa_marbuta(self):
-        assert _normalize_arabic("الرحمة") == "الرحمه"
+        assert normalize_arabic("الرحمة") == "الرحمه"
 
     def test_empty(self):
-        assert _normalize_arabic("") == ""
+        assert normalize_arabic("") == ""
 
 
 # ─── Word similarity tests ──────────────────────────────────────

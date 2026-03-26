@@ -106,17 +106,6 @@ class AyahBoundary:
         }
 
 
-# ─── Arabic normalization ──────────────────────────────────────────
-
-
-def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations.
-
-    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``.
-    """
-    return normalize_arabic(text)
-
-
 # ─── Quran database access ─────────────────────────────────────────
 # Uses the pre-indexed verse database for fast lookups with
 # pre-computed normalized text (avoids re-normalizing on every call).
@@ -176,8 +165,8 @@ def _similarity(text_a: str, text_b: str) -> float:
     """
     from rapidfuzz.fuzz import ratio as fuzz_ratio
 
-    norm_a = _normalize_arabic(text_a)
-    norm_b = _normalize_arabic(text_b)
+    norm_a = normalize_arabic(text_a)
+    norm_b = normalize_arabic(text_b)
 
     if not norm_a or not norm_b:
         return 0.0
@@ -199,8 +188,8 @@ def _partial_similarity(whisper_text: str, ayah_text: str) -> float:
     """
     from rapidfuzz.fuzz import partial_ratio, ratio as fuzz_ratio
 
-    norm_w = _normalize_arabic(whisper_text)
-    norm_a = _normalize_arabic(ayah_text)
+    norm_w = normalize_arabic(whisper_text)
+    norm_a = normalize_arabic(ayah_text)
 
     if not norm_w or not norm_a:
         return 0.0
@@ -238,7 +227,7 @@ def match_ayah(
 
     best_ayah = 0
     best_score = 0.0
-    norm_whisper = _normalize_arabic(whisper_text)
+    norm_whisper = normalize_arabic(whisper_text)
 
     # Use pre-indexed verses (already normalized) instead of re-normalizing each time
     candidates = idx.find_candidates_in_range(surah_num, start_ayah, end_ayah)
@@ -284,7 +273,7 @@ def _match_segment_head(
         end_ayah = verse_count
     end_ayah = min(end_ayah, verse_count)
 
-    norm_seg = _normalize_arabic(seg_text)
+    norm_seg = normalize_arabic(seg_text)
     seg_len = len(seg_text)
     norm_len = max(len(norm_seg), 1)
 
@@ -351,7 +340,7 @@ def identify_surah(
     # N-gram pre-filtering: find candidate verses across all surahs
     idx = get_verse_index()
     candidates = idx.find_candidates(whisper_text, max_candidates=150)
-    norm_whisper = _normalize_arabic(whisper_text)
+    norm_whisper = normalize_arabic(whisper_text)
 
     results = []
     seen_surahs: dict[int, tuple[int, float]] = {}  # surah → (best_ayah, best_score)
@@ -468,7 +457,7 @@ def detect_ayahs_in_segments(
         # starting ayah by matching against the beginning of the text.
         # Standard partial similarity fails because short ayahs get
         # perfect window matches anywhere in the text.
-        norm_seg_text = _normalize_arabic(seg_text)
+        norm_seg_text = normalize_arabic(seg_text)
         is_long = len(norm_seg_text) > LONG_SEGMENT_CHAR_THRESHOLD
 
         search_end = min(current_ayah + MAX_AYAH_GAP, verse_count)
@@ -561,8 +550,8 @@ def _detect_multi_ayah_segment(
     """
     first_text = _get_ayah_text(surah_num, first_ayah)
 
-    norm_seg = _normalize_arabic(seg_text)
-    norm_first = _normalize_arabic(first_text)
+    norm_seg = normalize_arabic(seg_text)
+    norm_first = normalize_arabic(first_text)
 
     # Only check for multi-ayah if the segment is significantly longer
     # than the first ayah text
@@ -577,7 +566,7 @@ def _detect_multi_ayah_segment(
     for next_ayah in range(first_ayah + 1, min(first_ayah + MAX_MULTI_AYAH_SPAN, verse_count + 1)):
         next_text = _get_ayah_text(surah_num, next_ayah)
         new_combined = combined_text + " " + next_text
-        norm_combined = _normalize_arabic(new_combined)
+        norm_combined = normalize_arabic(new_combined)
 
         # Stop if combined text significantly exceeds segment text
         if len(norm_combined) > len(norm_seg) * 1.3:
@@ -599,7 +588,7 @@ def _detect_multi_ayah_segment(
     while ayahs and ayahs[0] > 1:
         prev = ayahs[0] - 1
         prev_text = _get_ayah_text(surah_num, prev)
-        norm_prev = _normalize_arabic(prev_text)
+        norm_prev = normalize_arabic(prev_text)
         if len(norm_prev) < SHORT_AYAH_THRESHOLD:
             ayahs.insert(0, prev)
         else:
@@ -629,7 +618,7 @@ def _split_segment_by_ayahs(
     ayah_lengths = []
     for ayah_num in ayah_numbers:
         ayah_text = _get_ayah_text(surah_num, ayah_num)
-        ayah_lengths.append(len(_normalize_arabic(ayah_text)))
+        ayah_lengths.append(len(normalize_arabic(ayah_text)))
 
     total_len = sum(ayah_lengths)
     if total_len == 0:
@@ -780,7 +769,7 @@ def _filter_non_fatiha_recitations(
     result = []
     for i, seg in enumerate(recitation_segments):
         seg_text = _get_segment_text(seg)
-        norm_text = _normalize_arabic(seg_text)
+        norm_text = normalize_arabic(seg_text)
         if _is_fatiha_segment(seg_text) and len(norm_text) <= MAX_FATIHA_NORM_LEN:
             snippet = seg_text[:60].replace("\n", " ")
             logger.debug(

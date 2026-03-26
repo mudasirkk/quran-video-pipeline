@@ -13,12 +13,12 @@ from unittest.mock import patch
 
 import pytest
 
+from qvp.quran.text_utils import normalize_arabic
 from qvp.transcribe.ayah_detector import (
     AyahBoundary,
     _detect_multi_ayah_segment,
     _extract_recitation_segments,
     _filter_non_fatiha_recitations,
-    _normalize_arabic,
     _partial_similarity,
     _similarity,
     _split_segment_by_ayahs,
@@ -150,22 +150,22 @@ class TestAyahBoundary:
 
 class TestNormalizeArabic:
     def test_strips_tashkeel(self):
-        assert _normalize_arabic("بِسْمِ") == "بسم"
+        assert normalize_arabic("بِسْمِ") == "بسم"
 
     def test_normalizes_alef(self):
-        assert _normalize_arabic("إأآٱ") == "اااا"
+        assert normalize_arabic("إأآٱ") == "اااا"
 
     def test_normalizes_taa_marbuta(self):
-        assert _normalize_arabic("الرحمة") == "الرحمه"
+        assert normalize_arabic("الرحمة") == "الرحمه"
 
     def test_normalizes_alef_maqsura(self):
-        assert _normalize_arabic("على") == "علي"
+        assert normalize_arabic("على") == "علي"
 
     def test_collapses_whitespace(self):
-        assert _normalize_arabic("  الله   أكبر  ") == "الله اكبر"
+        assert normalize_arabic("  الله   أكبر  ") == "الله اكبر"
 
     def test_empty_string(self):
-        assert _normalize_arabic("") == ""
+        assert normalize_arabic("") == ""
 
 
 # ─── Similarity function tests ────────────────────────────────────

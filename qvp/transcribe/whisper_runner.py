@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from pydub import AudioSegment
 
-from qvp.quran.text_utils import normalize_arabic, text_contains_phrase
+from qvp.quran.text_utils import text_contains_phrase
 
 
 # ─── Known phrases for classification ────────────────────────────────
@@ -117,15 +117,6 @@ class ClassifiedSegment:
 
 
 # ─── Classification logic ────────────────────────────────────────────
-
-
-def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations.
-
-    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``.
-    Kept as a local alias for backward compatibility with tests.
-    """
-    return normalize_arabic(text)
 
 
 def _text_contains_phrase(text: str, phrases: list[str]) -> bool:

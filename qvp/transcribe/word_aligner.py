@@ -52,17 +52,6 @@ class AlignedWord:
         }
 
 
-# ─── Arabic normalization ──────────────────────────────────────────
-
-
-def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations.
-
-    Delegates to the shared ``normalize_arabic`` in ``qvp.quran.text_utils``.
-    """
-    return normalize_arabic(text)
-
-
 # ─── Similarity ─────────────────────────────────────────────────────
 
 
@@ -78,8 +67,8 @@ def _word_similarity(word_a: str, word_b: str) -> float:
     """
     from rapidfuzz.fuzz import ratio as fuzz_ratio
 
-    norm_a = _normalize_arabic(word_a)
-    norm_b = _normalize_arabic(word_b)
+    norm_a = normalize_arabic(word_a)
+    norm_b = normalize_arabic(word_b)
 
     if not norm_a or not norm_b:
         return 0.0
@@ -194,7 +183,7 @@ def align_words(
     whisper_texts = [w.get("word", "") for w in whisper_words]
 
     # Run DTW alignment
-    path = _dtw_align(whisper_texts, [_normalize_arabic(c) for c in canonical_words])
+    path = _dtw_align(whisper_texts, [normalize_arabic(c) for c in canonical_words])
 
     if not path:
         # Fallback: evenly distribute timestamps across canonical words
