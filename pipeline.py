@@ -122,9 +122,17 @@ def run_pipeline(config, start_stage=1):
         rakat_boundaries = detect_rakat_boundaries(classified)
 
         # ── Checkpoint 1: Review ────────────────────────────
-        print("\n  [PAUSE] Opening browser for segment review (Checkpoint 1)...")
-        from qvp.ui.server import run_checkpoint
-        classified = run_checkpoint("segments", config, classified, rakat_boundaries)
+        from qvp.ui.auto_review import get_review_config, should_auto_approve_segments
+        review_mode, review_threshold = get_review_config(config)
+
+        if review_mode == "skip":
+            print("\n  [SKIP] Segment review skipped (review.mode: skip)")
+        elif review_mode == "auto" and should_auto_approve_segments(classified, review_threshold):
+            print("\n  [AUTO] All segments confident — auto-approved (Checkpoint 1)")
+        else:
+            print("\n  [PAUSE] Opening browser for segment review (Checkpoint 1)...")
+            from qvp.ui.server import run_checkpoint
+            classified = run_checkpoint("segments", config, classified, rakat_boundaries)
 
     # ── Stage 3: Ayah + Word Detection ──────────────────────
     if start_stage <= 3:
@@ -242,10 +250,18 @@ def run_pipeline(config, start_stage=1):
         clean_timeline = {"ayahs": ayah_timelines}
 
         # ── Checkpoint 2: Review ────────────────────────────
-        print("\n  [PAUSE] Opening browser for ayah review (Checkpoint 2)...")
-        if "run_checkpoint" not in dir():
-            from qvp.ui.server import run_checkpoint
-        clean_timeline = run_checkpoint("ayahs", config, clean_timeline)
+        from qvp.ui.auto_review import get_review_config, should_auto_approve_ayahs
+        review_mode, review_threshold = get_review_config(config)
+
+        if review_mode == "skip":
+            print("\n  [SKIP] Ayah review skipped (review.mode: skip)")
+        elif review_mode == "auto" and should_auto_approve_ayahs(clean_timeline, review_threshold):
+            print("\n  [AUTO] All ayahs confident — auto-approved (Checkpoint 2)")
+        else:
+            print("\n  [PAUSE] Opening browser for ayah review (Checkpoint 2)...")
+            if "run_checkpoint" not in dir():
+                from qvp.ui.server import run_checkpoint
+            clean_timeline = run_checkpoint("ayahs", config, clean_timeline)
 
     # ── Checkpoint 3: Theme Selection ───────────────────────
     if start_stage <= 4:
@@ -254,9 +270,19 @@ def run_pipeline(config, start_stage=1):
         print("=" * 60)
         if clean_timeline is None:
             clean_timeline = _load_checkpoint(config, "clean_timeline.json")
-        if "run_checkpoint" not in dir():
-            from qvp.ui.server import run_checkpoint
-        theme = run_checkpoint("theme", config, clean_timeline)
+
+        from qvp.ui.auto_review import get_review_config
+        review_mode, _ = get_review_config(config)
+
+        if review_mode == "skip":
+            print("  [SKIP] Theme selection skipped — using config theme")
+            from qvp.visuals.frame_renderer import get_theme
+            theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
+            theme = get_theme(theme_name)
+        else:
+            if "run_checkpoint" not in dir():
+                from qvp.ui.server import run_checkpoint
+            theme = run_checkpoint("theme", config, clean_timeline)
 
     # ── Stage 4+5: Render & Compose ─────────────────────────
     render_mode = config.get("visuals", {}).get("render_mode", "disk")

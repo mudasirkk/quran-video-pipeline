@@ -182,5 +182,6 @@ output:
 
 # --- Review Checkpoints ---
 review:
-  mode: "block"                 # "block" = pipeline pauses and opens browser for review
+  mode: "always"                # "always" = always pause for review, "auto" = skip if confident, "skip" = never pause
+  confidence_threshold: 0.80    # Auto-approve segments/ayahs above this confidence (used in "auto" mode)
   port: 5050                    # Local server port for review UI
