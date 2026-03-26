@@ -10,6 +10,8 @@ Output: list of rakat boundary dicts with {rakat, start_ms, end_ms, fatiha_segme
 
 from dataclasses import dataclass
 
+from qvp.quran.text_utils import normalize_arabic
+
 
 # ─── Al-Fatiha reference text (key phrases) ──────────────────────────
 
@@ -54,25 +56,6 @@ class RakatBoundary:
 # ─── Detection logic ─────────────────────────────────────────────────
 
 
-def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations."""
-    import re
-
-    # Remove tatweel (kashida, U+0640)
-    text = text.replace("\u0640", "")
-    # Remove tashkeel (diacritical marks) and superscript alef
-    text = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", text)
-    # Normalize alef variations to plain alef
-    text = re.sub(r"[إأآٱ]", "ا", text)
-    # Normalize taa marbuta to haa
-    text = text.replace("ة", "ه")
-    # Normalize alef maqsura to yaa
-    text = text.replace("ى", "ي")
-    # Collapse whitespace
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
-
-
 def is_fatiha(text: str, min_matches: int = MIN_FATIHA_PHRASE_MATCHES) -> bool:
     """
     Check if text contains enough Al-Fatiha phrases to be considered
@@ -88,9 +71,9 @@ def is_fatiha(text: str, min_matches: int = MIN_FATIHA_PHRASE_MATCHES) -> bool:
     if not text or not text.strip():
         return False
 
-    norm_text = _normalize_arabic(text)
+    norm_text = normalize_arabic(text)
     matches = sum(
-        1 for phrase in AL_FATIHA_PHRASES if _normalize_arabic(phrase) in norm_text
+        1 for phrase in AL_FATIHA_PHRASES if normalize_arabic(phrase) in norm_text
     )
     return matches >= min_matches
 

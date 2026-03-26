@@ -559,8 +559,10 @@ class TestApplyEffects:
             {"type": "audio", "start_ms": 3500, "end_ms": 5500, "duration_ms": 2000},
         ]
 
-        result_path = apply_effects(config, segments)
+        result_audio, result_path = apply_effects(config, segments)
 
+        assert isinstance(result_audio, AudioSegment)
+        assert len(result_audio) > 0
         assert os.path.exists(result_path)
         assert result_path.endswith("processed_audio.wav")
 
@@ -579,8 +581,10 @@ class TestApplyEffects:
             "output": {"directory": str(tmp_path / "out")},
         }
 
-        result = apply_effects(config, [])
-        assert result == wav_path
+        result_audio, result_path = apply_effects(config, [])
+        assert result_path == wav_path
+        assert isinstance(result_audio, AudioSegment)
+        assert len(result_audio) > 0
 
     def test_all_disabled_returns_original_path(self, tmp_path):
         """All effects disabled → returns input path, no processing."""
@@ -604,8 +608,9 @@ class TestApplyEffects:
             "output": {"directory": str(tmp_path / "out")},
         }
 
-        result = apply_effects(config, [])
-        assert result == wav_path
+        result_audio, result_path = apply_effects(config, [])
+        assert result_path == wav_path
+        assert isinstance(result_audio, AudioSegment)
 
     def test_output_dir_created(self, tmp_path):
         """Output directory is created if it doesn't exist."""
@@ -624,7 +629,7 @@ class TestApplyEffects:
             "output": {"directory": nested_dir},
         }
 
-        result_path = apply_effects(config, [])
+        result_audio, result_path = apply_effects(config, [])
         assert os.path.exists(result_path)
 
     def test_reciter_profile(self, tmp_path):
@@ -660,5 +665,38 @@ class TestApplyEffects:
             "output": {"directory": str(tmp_path / "out")},
         }
 
-        result_path = apply_effects(config, [])
+        result_audio, result_path = apply_effects(config, [])
+        assert os.path.exists(result_path)
+
+    def test_pre_loaded_audio(self, tmp_path):
+        """Passing pre-loaded AudioSegment skips disk read."""
+        audio = build_audio(
+            make_tone(2000, freq=440, volume_dbfs=-10),
+            make_silence(1500),
+            make_tone(2000, freq=440, volume_dbfs=-10),
+        )
+        # Write a WAV so config["input_audio"] is valid, but we pass audio directly
+        wav_path = str(tmp_path / "input.wav")
+        save_wav(audio, wav_path)
+
+        output_dir = str(tmp_path / "output")
+        config = {
+            "input_audio": wav_path,
+            "audio_effects": {
+                "universal": {
+                    "limiter": {"enabled": True, "threshold_db": -1.0},
+                },
+            },
+            "output": {"directory": output_dir},
+        }
+        segments = [
+            {"type": "audio", "start_ms": 0, "end_ms": 2000, "duration_ms": 2000},
+            {"type": "silence", "start_ms": 2000, "end_ms": 3500, "duration_ms": 1500},
+            {"type": "audio", "start_ms": 3500, "end_ms": 5500, "duration_ms": 2000},
+        ]
+
+        result_audio, result_path = apply_effects(config, segments, audio=audio)
+
+        assert isinstance(result_audio, AudioSegment)
+        assert len(result_audio) > 0
         assert os.path.exists(result_path)

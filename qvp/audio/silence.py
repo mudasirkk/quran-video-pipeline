@@ -162,13 +162,21 @@ def compute_auto_threshold(audio: AudioSegment, offset_db: float = 3.0) -> float
     return threshold
 
 
-def detect_silence(config: dict) -> list[dict]:
+def detect_silence(
+    config: dict,
+    audio: AudioSegment | None = None,
+) -> list[dict]:
     """
     Main entry point for Stage 1. Called by pipeline.py.
 
-    Loads audio from config["input_audio"], detects silence using
-    parameters from config["silence"], saves segments.json, and
-    returns the segment list as dicts.
+    Detects silence using parameters from config["silence"], saves
+    segments.json, and returns the segment list as dicts.
+
+    Args:
+        config: Full pipeline config dict.
+        audio: Pre-loaded AudioSegment. When provided the audio is
+            used directly, avoiding a redundant disk read. If *None*,
+            the audio is loaded from ``config["input_audio"]``.
 
     The threshold_dbfs setting supports:
       - "auto" (default): automatically computed from audio levels
@@ -181,8 +189,11 @@ def detect_silence(config: dict) -> list[dict]:
     min_silence_ms = silence_cfg.get("min_silence_duration_ms", 800)
     min_segment_ms = silence_cfg.get("min_segment_duration_ms", 500)
 
-    print(f"  Loading audio: {audio_path}")
-    audio = AudioSegment.from_file(audio_path)
+    if audio is None:
+        print(f"  Loading audio: {audio_path}")
+        audio = AudioSegment.from_file(audio_path)
+    else:
+        print(f"  Using pre-loaded audio (skipping disk read)")
     print(f"  Duration: {len(audio) / 1000:.1f}s ({len(audio)}ms)")
 
     # Resolve threshold: "auto" or numeric

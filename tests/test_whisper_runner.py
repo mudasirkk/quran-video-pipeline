@@ -12,10 +12,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from qvp.quran.text_utils import normalize_arabic
 from qvp.transcribe.whisper_runner import (
     ClassifiedSegment,
     WordTiming,
-    _normalize_arabic,
     _text_contains_phrase,
     classify_segment,
     classify_segments,
@@ -99,6 +99,7 @@ class TestClassifiedSegment:
             "duration_ms": 5000,
             "text": "",
             "keep": False,
+            "avg_probability": 0.0,
         }
         assert "words" not in d  # No words key when empty
 
@@ -140,22 +141,22 @@ class TestClassifiedSegment:
 
 class TestNormalizeArabic:
     def test_strips_tashkeel(self):
-        assert _normalize_arabic("بِسْمِ") == "بسم"
+        assert normalize_arabic("بِسْمِ") == "بسم"
 
     def test_normalizes_alef(self):
-        assert _normalize_arabic("إأآٱ") == "اااا"
+        assert normalize_arabic("إأآٱ") == "اااا"
 
     def test_normalizes_taa_marbuta(self):
-        assert _normalize_arabic("الرحمة") == "الرحمه"
+        assert normalize_arabic("الرحمة") == "الرحمه"
 
     def test_normalizes_alef_maqsura(self):
-        assert _normalize_arabic("على") == "علي"
+        assert normalize_arabic("على") == "علي"
 
     def test_collapses_whitespace(self):
-        assert _normalize_arabic("  الله   أكبر  ") == "الله اكبر"
+        assert normalize_arabic("  الله   أكبر  ") == "الله اكبر"
 
     def test_empty_string(self):
-        assert _normalize_arabic("") == ""
+        assert normalize_arabic("") == ""
 
 
 class TestTextContainsPhrase:
@@ -600,6 +601,6 @@ class TestTranscribeSegments:
             assert isinstance(seg["duration_ms"], int)
             assert isinstance(seg["text"], str)
             assert isinstance(seg["keep"], bool)
-            assert seg["type"] in ("recitation", "takbeer", "tashahhud", "dua", "silence", "ameen")
+            assert seg["type"] in ("recitation", "takbeer", "tashahhud", "dua", "silence", "ameen", "uncertain", "speech", "prayer_movement")
             assert seg["end_ms"] > seg["start_ms"]
             assert seg["duration_ms"] == seg["end_ms"] - seg["start_ms"]

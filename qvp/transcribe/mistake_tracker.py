@@ -20,6 +20,8 @@ Output: - word_timeline: list of {text, start_ms, end_ms, status} dicts
 import re
 from dataclasses import dataclass, field
 
+from qvp.quran.text_utils import normalize_arabic
+
 
 # ─── Constants ──────────────────────────────────────────────────────
 
@@ -93,31 +95,21 @@ class TrackingResult:
         }
 
 
-# ─── Arabic normalization ──────────────────────────────────────────
-
-
-def _normalize_arabic(text: str) -> str:
-    """Strip diacritics and normalize common Arabic character variations."""
-    text = text.replace("\u0640", "")
-    text = re.sub(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]", "", text)
-    text = re.sub(r"[إأآٱ]", "ا", text)
-    text = text.replace("ة", "ه")
-    text = text.replace("ى", "ي")
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
-
-
 def _word_similarity(word_a: str, word_b: str) -> float:
-    """Compute normalized Levenshtein similarity between two Arabic words."""
-    import Levenshtein
+    """Compute normalized Levenshtein similarity between two Arabic words.
 
-    norm_a = _normalize_arabic(word_a)
-    norm_b = _normalize_arabic(word_b)
+    Uses rapidfuzz (C++ backed) for faster computation.
+    """
+    from rapidfuzz.fuzz import ratio as fuzz_ratio
+
+    norm_a = normalize_arabic(word_a)
+    norm_b = normalize_arabic(word_b)
 
     if not norm_a or not norm_b:
         return 0.0
 
-    return Levenshtein.ratio(norm_a, norm_b)
+    # rapidfuzz returns 0-100, convert to 0.0-1.0
+    return fuzz_ratio(norm_a, norm_b) / 100.0
 
 
 # ─── Forward-only cursor ────────────────────────────────────────────

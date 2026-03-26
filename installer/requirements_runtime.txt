@@ -9,6 +9,7 @@ transformers
 # === Quran Data & Text Matching ===
 pyquran
 python-Levenshtein
+rapidfuzz
 dtw-python
 requests
 

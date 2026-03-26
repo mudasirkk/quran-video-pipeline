@@ -31,7 +31,41 @@ def load_config(path="config.yaml"):
         print(f"ERROR: {path} not found. Copy config.example.yaml to config.yaml and edit it.")
         sys.exit(1)
     with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        config = yaml.safe_load(f)
+    _validate_config(config, path)
+    return config
+
+
+def _validate_config(config, path="config.yaml"):
+    """Validate required config fields and types early."""
+    if not isinstance(config, dict):
+        print(f"ERROR: {path} is empty or invalid YAML.")
+        sys.exit(1)
+
+    # input_audio is the only hard requirement
+    if "input_audio" not in config:
+        print(f"ERROR: {path} missing required field 'input_audio'.")
+        sys.exit(1)
+
+    audio_path = config["input_audio"]
+    if not os.path.isfile(audio_path):
+        print(f"ERROR: Input audio file not found: {audio_path}")
+        sys.exit(1)
+
+    # Warn about common misconfigurations
+    visuals = config.get("visuals", {})
+    if not isinstance(visuals, dict):
+        print(f"WARNING: 'visuals' in {path} should be a mapping, got {type(visuals).__name__}")
+
+    render_mode = visuals.get("render_mode", "disk") if isinstance(visuals, dict) else "disk"
+    if render_mode not in ("disk", "pipe"):
+        print(f"WARNING: visuals.render_mode '{render_mode}' not recognized. Using 'disk'.")
+
+    review = config.get("review", {})
+    if isinstance(review, dict):
+        mode = review.get("mode", "always")
+        if mode not in ("auto", "always", "skip"):
+            print(f"WARNING: review.mode '{mode}' not recognized. Using 'always'.")
 
 
 def _load_checkpoint(config, filename):
@@ -53,12 +87,22 @@ def run_pipeline(config, start_stage=1):
 
     # Pre-declare cross-stage variables
     segments = None
-    processed_audio = None
+    raw_audio = None          # original audio loaded once
+    processed_audio = None    # AudioSegment after effects
+    processed_audio_path = None
     classified = None
     rakat_boundaries = None
     clean_timeline = None
     theme = None
     frame_dirs = None
+
+    # ── Load audio once ─────────────────────────────────────
+    if start_stage <= 2:
+        from pydub import AudioSegment
+        audio_path = config["input_audio"]
+        print(f"\n  Loading audio once: {audio_path}")
+        raw_audio = AudioSegment.from_file(audio_path)
+        print(f"  Duration: {len(raw_audio) / 1000:.1f}s ({len(raw_audio)}ms)")
 
     # ── Stage 1: Silence Detection ──────────────────────────
     if start_stage <= 1:
@@ -66,7 +110,7 @@ def run_pipeline(config, start_stage=1):
         print("  Stage 1: Silence Detection & Splitting")
         print("=" * 60)
         from qvp.audio.silence import detect_silence
-        segments = detect_silence(config)
+        segments = detect_silence(config, audio=raw_audio)
         print(f"  -> Found {len(segments)} segments")
 
     # ── Stage 1.5: Audio Effects ────────────────────────────
@@ -75,27 +119,54 @@ def run_pipeline(config, start_stage=1):
         print("  Stage 1.5: Audio Effects Processing")
         print("=" * 60)
         from qvp.audio.effects_chain import apply_effects
-        processed_audio = apply_effects(config, segments)
+        processed_audio, processed_audio_path = apply_effects(
+            config, segments, audio=raw_audio
+        )
 
     # ── Stage 2: Classify Segments ──────────────────────────
     if start_stage <= 2:
         print("\n" + "=" * 60)
         print("  Stage 2: Classify Segments (Recitation / Takbeer / Silence)")
         print("=" * 60)
-        if segments is None:
-            segments = _load_checkpoint(config, "segments.json")
-        if processed_audio is None:
-            # Use the original audio if effects weren't run this session
-            processed_audio = config["input_audio"]
-        from qvp.transcribe.whisper_runner import transcribe_segments
+
+        # Choose transcription backend
+        whisper_backend = config.get("whisper", {}).get("backend", "faster-whisper")
+        use_whisperx = False
+
+        if whisper_backend == "whisperx":
+            from qvp.transcribe.whisperx_runner import is_available
+            if is_available():
+                use_whisperx = True
+                print("  Backend: WhisperX (full-audio + wav2vec2 alignment)")
+            else:
+                print("  WARNING: whisperx not installed — falling back to faster-whisper")
+
+        if use_whisperx:
+            from qvp.transcribe.whisperx_runner import transcribe_full_audio
+            classified = transcribe_full_audio(config, audio=raw_audio)
+        else:
+            if not use_whisperx and whisper_backend != "whisperx":
+                print("  Backend: faster-whisper (per-segment)")
+            if segments is None:
+                segments = _load_checkpoint(config, "segments.json")
+            from qvp.transcribe.whisper_runner import transcribe_segments
+            classified = transcribe_segments(config, segments, audio=raw_audio)
+
         from qvp.transcribe.rakat_detector import detect_rakat_boundaries
-        classified = transcribe_segments(config, segments)
         rakat_boundaries = detect_rakat_boundaries(classified)
 
         # ── Checkpoint 1: Review ────────────────────────────
-        print("\n  [PAUSE] Opening browser for segment review (Checkpoint 1)...")
-        from qvp.ui.server import run_checkpoint
-        classified = run_checkpoint("segments", config, classified, rakat_boundaries)
+        from qvp.ui.auto_review import get_review_config, should_auto_approve_segments
+        review_mode, review_threshold = get_review_config(config)
+
+        if review_mode == "skip":
+            print("\n  [SKIP] Segment review skipped (review.mode: skip)")
+        elif review_mode == "auto" and should_auto_approve_segments(classified, review_threshold):
+            print("\n  [AUTO] All segments confident — auto-approved (Checkpoint 1)")
+        else:
+            print("\n  [PAUSE] Opening browser for segment review (Checkpoint 1)...")
+            from qvp.ui.server import run_checkpoint
+            classified = run_checkpoint("segments", config, classified, rakat_boundaries)
 
     # ── Stage 3: Ayah + Word Detection ──────────────────────
     if start_stage <= 3:
@@ -213,10 +284,18 @@ def run_pipeline(config, start_stage=1):
         clean_timeline = {"ayahs": ayah_timelines}
 
         # ── Checkpoint 2: Review ────────────────────────────
-        print("\n  [PAUSE] Opening browser for ayah review (Checkpoint 2)...")
-        if "run_checkpoint" not in dir():
-            from qvp.ui.server import run_checkpoint
-        clean_timeline = run_checkpoint("ayahs", config, clean_timeline)
+        from qvp.ui.auto_review import get_review_config, should_auto_approve_ayahs
+        review_mode, review_threshold = get_review_config(config)
+
+        if review_mode == "skip":
+            print("\n  [SKIP] Ayah review skipped (review.mode: skip)")
+        elif review_mode == "auto" and should_auto_approve_ayahs(clean_timeline, review_threshold):
+            print("\n  [AUTO] All ayahs confident — auto-approved (Checkpoint 2)")
+        else:
+            print("\n  [PAUSE] Opening browser for ayah review (Checkpoint 2)...")
+            if "run_checkpoint" not in dir():
+                from qvp.ui.server import run_checkpoint
+            clean_timeline = run_checkpoint("ayahs", config, clean_timeline)
 
     # ── Checkpoint 3: Theme Selection ───────────────────────
     if start_stage <= 4:
@@ -225,32 +304,57 @@ def run_pipeline(config, start_stage=1):
         print("=" * 60)
         if clean_timeline is None:
             clean_timeline = _load_checkpoint(config, "clean_timeline.json")
-        if "run_checkpoint" not in dir():
-            from qvp.ui.server import run_checkpoint
-        theme = run_checkpoint("theme", config, clean_timeline)
 
-    # ── Stage 4: Generate Visual Frames ─────────────────────
-    if start_stage <= 4:
-        print("\n" + "=" * 60)
-        print("  Stage 4: Generating Visual Frames (30fps)")
-        print("=" * 60)
-        from qvp.visuals.frame_renderer import render_all_frames
-        frame_dirs = render_all_frames(config, clean_timeline, theme)
+        from qvp.ui.auto_review import get_review_config
+        review_mode, _ = get_review_config(config)
 
-    # ── Stage 5: Compose Final Videos ───────────────────────
-    if start_stage <= 5:
+        if review_mode == "skip":
+            print("  [SKIP] Theme selection skipped — using config theme")
+            from qvp.visuals.frame_renderer import get_theme
+            theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
+            theme = get_theme(theme_name)
+        else:
+            if "run_checkpoint" not in dir():
+                from qvp.ui.server import run_checkpoint
+            theme = run_checkpoint("theme", config, clean_timeline)
+
+    # ── Stage 4+5: Render & Compose ─────────────────────────
+    render_mode = config.get("visuals", {}).get("render_mode", "disk")
+
+    if start_stage <= 4 and render_mode == "pipe":
+        # Pipe mode: render frames directly into FFmpeg (no disk I/O)
         print("\n" + "=" * 60)
-        print("  Stage 5: Composing Final Videos")
+        print("  Stage 4+5: Render & Compose (pipe mode)")
         print("=" * 60)
-        if frame_dirs is None:
-            print("  ERROR: Cannot resume Stage 5 -- frame data not available. Run from Stage 4.")
-            sys.exit(1)
-        if processed_audio is None:
-            processed_audio = config["input_audio"]
+        compose_audio = processed_audio or processed_audio_path or config["input_audio"]
         if rakat_boundaries is None:
             rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
-        from qvp.compose.assembler import compose_videos
-        output_files = compose_videos(config, frame_dirs, processed_audio, rakat_boundaries)
+        from qvp.compose.assembler import compose_videos_pipe
+        output_files = compose_videos_pipe(
+            config, clean_timeline, theme, compose_audio, rakat_boundaries,
+        )
+
+    else:
+        # Disk mode: save frames to disk, then compose
+        if start_stage <= 4:
+            print("\n" + "=" * 60)
+            print("  Stage 4: Generating Visual Frames (30fps)")
+            print("=" * 60)
+            from qvp.visuals.frame_renderer import render_all_frames
+            frame_dirs = render_all_frames(config, clean_timeline, theme)
+
+        if start_stage <= 5:
+            print("\n" + "=" * 60)
+            print("  Stage 5: Composing Final Videos")
+            print("=" * 60)
+            if frame_dirs is None:
+                print("  ERROR: Cannot resume Stage 5 -- frame data not available. Run from Stage 4.")
+                sys.exit(1)
+            compose_audio = processed_audio or processed_audio_path or config["input_audio"]
+            if rakat_boundaries is None:
+                rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
+            from qvp.compose.assembler import compose_videos
+            output_files = compose_videos(config, frame_dirs, compose_audio, rakat_boundaries)
 
         print("\n" + "=" * 60)
         print("  [OK] Pipeline Complete!")

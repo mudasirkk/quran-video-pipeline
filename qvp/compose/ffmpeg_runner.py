@@ -129,6 +129,137 @@ def build_frame_list_file(
     return output_path
 
 
+def run_ffmpeg_pipe_compose(
+    frame_generator,
+    audio_file: str,
+    output_file: str,
+    config: dict,
+    width: int = 1920,
+    height: int = 1080,
+    background: dict | None = None,
+) -> str:
+    """Compose a video by piping raw frames from a generator to FFmpeg.
+
+    Instead of reading frames from disk, each PIL Image is converted to
+    raw bytes and written to FFmpeg's stdin.  This eliminates all
+    intermediate disk I/O for frames.
+
+    Args:
+        frame_generator: Iterable of :class:`~PIL.Image.Image` objects
+            (RGB mode, ``width`` x ``height``).
+        audio_file: Path to audio file (WAV).
+        output_file: Path for the output MP4.
+        config: Full pipeline config dict.
+        width: Frame width in pixels.
+        height: Frame height in pixels.
+        background: Optional background config dict.
+
+    Returns:
+        *output_file* on success.
+    """
+    ffmpeg_path = check_ffmpeg()
+
+    output_cfg = config.get("output", {})
+    visuals_cfg = config.get("visuals", {})
+    fps = visuals_cfg.get("fps", 30)
+
+    use_video_bg = background and background.get("type") == "video"
+
+    if use_video_bg:
+        bg_path = background["path"]
+        pix_fmt_in = "rgba"
+        cmd = [
+            ffmpeg_path,
+            "-stream_loop", "-1",
+            "-i", bg_path,
+            "-f", "rawvideo", "-pix_fmt", pix_fmt_in,
+            "-s", f"{width}x{height}", "-r", str(fps),
+            "-i", "pipe:0",
+            "-i", audio_file,
+            "-filter_complex",
+            (
+                "[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,"
+                "pad=1920:1080:(ow-iw)/2:(oh-ih)/2[bg];"
+                "[bg][1:v]overlay=0:0:shortest=1[out]"
+            ),
+            "-map", "[out]",
+            "-map", "2:a",
+            "-r", str(fps),
+            "-c:v", output_cfg.get("video_codec", "libx264"),
+            "-preset", output_cfg.get("video_preset", "medium"),
+            "-crf", str(output_cfg.get("video_crf", 18)),
+            "-pix_fmt", "yuv420p",
+            "-c:a", output_cfg.get("audio_codec", "aac"),
+            "-b:a", output_cfg.get("audio_bitrate", "192k"),
+            "-movflags", "+faststart",
+            "-shortest",
+            "-y",
+            output_file,
+        ]
+    else:
+        pix_fmt_in = "rgb24"
+        cmd = [
+            ffmpeg_path,
+            "-f", "rawvideo", "-pix_fmt", pix_fmt_in,
+            "-s", f"{width}x{height}", "-r", str(fps),
+            "-i", "pipe:0",
+            "-i", audio_file,
+            "-c:v", output_cfg.get("video_codec", "libx264"),
+            "-preset", output_cfg.get("video_preset", "medium"),
+            "-crf", str(output_cfg.get("video_crf", 18)),
+            "-b:v", output_cfg.get("video_bitrate", "4000k"),
+            "-c:a", output_cfg.get("audio_codec", "aac"),
+            "-b:a", output_cfg.get("audio_bitrate", "192k"),
+            "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart",
+            "-shortest",
+            "-y",
+            output_file,
+        ]
+
+    logger.info("Running FFmpeg pipe: %s", " ".join(cmd))
+
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    try:
+        frame_count = 0
+        target_mode = "RGBA" if use_video_bg else "RGB"
+        for frame in frame_generator:
+            if frame.mode != target_mode:
+                frame = frame.convert(target_mode)
+            proc.stdin.write(frame.tobytes())
+            frame_count += 1
+    except BrokenPipeError:
+        pass
+    finally:
+        if proc.stdin:
+            proc.stdin.close()
+
+    _, stderr = proc.communicate()
+    if proc.returncode != 0:
+        logger.error("FFmpeg stderr:\n%s", stderr.decode(errors="replace"))
+        raise RuntimeError(
+            f"FFmpeg pipe failed (exit code {proc.returncode}):\n"
+            f"{stderr.decode(errors='replace')}"
+        )
+
+    if not os.path.isfile(output_file):
+        raise RuntimeError(f"FFmpeg did not produce output file: {output_file}")
+
+    file_size_mb = os.path.getsize(output_file) / (1024 * 1024)
+    logger.info(
+        "Output: %s (%.1f MB, %d frames piped)", output_file, file_size_mb, frame_count
+    )
+    print(f"    Piped {frame_count} frames -> {file_size_mb:.1f} MB")
+
+    return output_file
+
+
 def run_ffmpeg_compose(
     frame_list_file: str,
     audio_file: str,

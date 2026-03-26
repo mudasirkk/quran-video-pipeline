@@ -21,6 +21,7 @@ from qvp.quran.api import (
     get_surah_name,
     initialize,
 )
+from qvp.quran.text_utils import normalize_arabic, text_contains_phrase
 from qvp.quran.word_db import (
     get_ayah_words,
     get_surah_words,
@@ -38,7 +39,9 @@ __all__ = [
     "get_surah_name",
     "get_surah_words",
     "initialize",
+    "normalize_arabic",
     "normalize_word",
     "split_ayah_text",
+    "text_contains_phrase",
     "word_count",
 ]
