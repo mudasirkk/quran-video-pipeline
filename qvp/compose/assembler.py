@@ -60,16 +60,18 @@ def group_rakats(
 
 
 def extract_audio_segment(
-    audio_path: str,
+    audio: "str | AudioSegment",
     start_ms: int,
     end_ms: int,
     output_path: str,
 ) -> str:
     """
-    Extract a time range from an audio file and save as WAV.
+    Extract a time range from audio and save as WAV.
 
     Args:
-        audio_path: Path to the source audio file.
+        audio: A pre-loaded :class:`~pydub.AudioSegment` **or** a
+            file path (``str``).  Passing an ``AudioSegment`` avoids
+            reloading the full audio from disk for every group.
         start_ms: Start of the segment in milliseconds.
         end_ms: End of the segment in milliseconds.
         output_path: Where to save the extracted WAV.
@@ -77,7 +79,8 @@ def extract_audio_segment(
     Returns:
         *output_path*.
     """
-    audio = AudioSegment.from_file(audio_path)
+    if isinstance(audio, str):
+        audio = AudioSegment.from_file(audio)
     segment = audio[start_ms:end_ms]
     segment.export(output_path, format="wav")
     return output_path
@@ -188,7 +191,7 @@ def cleanup_work_dir(work_dir: str) -> None:
 def compose_videos(
     config: dict,
     frame_dirs: list[str],
-    processed_audio: str,
+    processed_audio: "str | AudioSegment",
     rakat_boundaries: list[dict],
 ) -> list[str]:
     """
@@ -200,7 +203,9 @@ def compose_videos(
     Args:
         config: Full pipeline config dict.
         frame_dirs: Frame directory paths from ``render_all_frames()``.
-        processed_audio: Path to processed audio WAV from ``apply_effects()``.
+        processed_audio: A pre-loaded :class:`~pydub.AudioSegment` or
+            a file path (``str``).  Passing an ``AudioSegment`` avoids
+            reloading the full audio from disk for every rakat group.
         rakat_boundaries: Rakat boundary dicts from ``detect_rakat_boundaries()``.
 
     Returns:
@@ -215,6 +220,11 @@ def compose_videos(
     fps = config.get("visuals", {}).get("fps", 30)
 
     os.makedirs(output_dir, exist_ok=True)
+
+    # Ensure we have an AudioSegment in memory (load once if path given)
+    if isinstance(processed_audio, str):
+        print(f"  Loading audio: {processed_audio}")
+        processed_audio = AudioSegment.from_file(processed_audio)
 
     groups = group_rakats(rakat_boundaries, rakat_per_video)
     print(f"  Composing {len(groups)} videos ({rakat_per_video} rakats each)")

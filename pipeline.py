@@ -53,12 +53,22 @@ def run_pipeline(config, start_stage=1):
 
     # Pre-declare cross-stage variables
     segments = None
-    processed_audio = None
+    raw_audio = None          # original audio loaded once
+    processed_audio = None    # AudioSegment after effects
+    processed_audio_path = None
     classified = None
     rakat_boundaries = None
     clean_timeline = None
     theme = None
     frame_dirs = None
+
+    # ── Load audio once ─────────────────────────────────────
+    if start_stage <= 2:
+        from pydub import AudioSegment
+        audio_path = config["input_audio"]
+        print(f"\n  Loading audio once: {audio_path}")
+        raw_audio = AudioSegment.from_file(audio_path)
+        print(f"  Duration: {len(raw_audio) / 1000:.1f}s ({len(raw_audio)}ms)")
 
     # ── Stage 1: Silence Detection ──────────────────────────
     if start_stage <= 1:
@@ -66,7 +76,7 @@ def run_pipeline(config, start_stage=1):
         print("  Stage 1: Silence Detection & Splitting")
         print("=" * 60)
         from qvp.audio.silence import detect_silence
-        segments = detect_silence(config)
+        segments = detect_silence(config, audio=raw_audio)
         print(f"  -> Found {len(segments)} segments")
 
     # ── Stage 1.5: Audio Effects ────────────────────────────
@@ -75,7 +85,9 @@ def run_pipeline(config, start_stage=1):
         print("  Stage 1.5: Audio Effects Processing")
         print("=" * 60)
         from qvp.audio.effects_chain import apply_effects
-        processed_audio = apply_effects(config, segments)
+        processed_audio, processed_audio_path = apply_effects(
+            config, segments, audio=raw_audio
+        )
 
     # ── Stage 2: Classify Segments ──────────────────────────
     if start_stage <= 2:
@@ -84,12 +96,9 @@ def run_pipeline(config, start_stage=1):
         print("=" * 60)
         if segments is None:
             segments = _load_checkpoint(config, "segments.json")
-        if processed_audio is None:
-            # Use the original audio if effects weren't run this session
-            processed_audio = config["input_audio"]
         from qvp.transcribe.whisper_runner import transcribe_segments
         from qvp.transcribe.rakat_detector import detect_rakat_boundaries
-        classified = transcribe_segments(config, segments)
+        classified = transcribe_segments(config, segments, audio=raw_audio)
         rakat_boundaries = detect_rakat_boundaries(classified)
 
         # ── Checkpoint 1: Review ────────────────────────────
@@ -245,12 +254,12 @@ def run_pipeline(config, start_stage=1):
         if frame_dirs is None:
             print("  ERROR: Cannot resume Stage 5 -- frame data not available. Run from Stage 4.")
             sys.exit(1)
-        if processed_audio is None:
-            processed_audio = config["input_audio"]
+        # Prefer in-memory AudioSegment; fall back to saved path or original
+        compose_audio = processed_audio or processed_audio_path or config["input_audio"]
         if rakat_boundaries is None:
             rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
         from qvp.compose.assembler import compose_videos
-        output_files = compose_videos(config, frame_dirs, processed_audio, rakat_boundaries)
+        output_files = compose_videos(config, frame_dirs, compose_audio, rakat_boundaries)
 
         print("\n" + "=" * 60)
         print("  [OK] Pipeline Complete!")

@@ -438,7 +438,11 @@ def classify_segments(segments: list[dict], transcriptions: list[tuple[str, list
 # ─── Entry point ──────────────────────────────────────────────────────
 
 
-def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
+def transcribe_segments(
+    config: dict,
+    segments: list[dict],
+    audio: AudioSegment | None = None,
+) -> list[dict]:
     """
     Main entry point for Stage 2a. Called by pipeline.py.
 
@@ -448,6 +452,9 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
     Args:
         config: Full pipeline config dict.
         segments: Stage 1 output — list of segment dicts.
+        audio: Pre-loaded AudioSegment. When provided the audio is
+            used directly, avoiding a redundant disk read. If *None*,
+            the audio is loaded from ``config["input_audio"]``.
 
     Returns:
         List of classified segment dicts.
@@ -456,8 +463,12 @@ def transcribe_segments(config: dict, segments: list[dict]) -> list[dict]:
     whisper_cfg = config.get("whisper", {})
     language = whisper_cfg.get("language", "ar")
 
-    print(f"  Loading audio: {audio_path}")
-    full_audio = AudioSegment.from_file(audio_path)
+    if audio is not None:
+        print(f"  Using pre-loaded audio (skipping disk read)")
+        full_audio = audio
+    else:
+        print(f"  Loading audio: {audio_path}")
+        full_audio = AudioSegment.from_file(audio_path)
 
     # Load Whisper model
     model = _load_model(config)

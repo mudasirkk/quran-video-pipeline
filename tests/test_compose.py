@@ -87,7 +87,9 @@ class TestCheckFfmpeg:
 
     def test_ffmpeg_found(self):
         with mock.patch("shutil.which", return_value="/usr/bin/ffmpeg"):
-            assert check_ffmpeg() == "/usr/bin/ffmpeg"
+            with mock.patch("subprocess.run") as mock_run:
+                mock_run.return_value = mock.Mock(returncode=0, stderr="")
+                assert check_ffmpeg() == "/usr/bin/ffmpeg"
 
     def test_ffmpeg_not_found(self):
         with mock.patch("shutil.which", return_value=None):
@@ -399,6 +401,19 @@ class TestExtractAudioSegment:
         assert result == output_path
         assert os.path.isfile(output_path)
 
+    def test_accepts_audiosegment(self, tmp_path):
+        """Passing an AudioSegment directly avoids disk reload."""
+        from pydub import AudioSegment as AS
+        from pydub.generators import Sine
+
+        tone = Sine(440).to_audio_segment(duration=10000)
+        output_path = os.path.join(str(tmp_path), "segment.wav")
+
+        extract_audio_segment(tone, 1000, 4000, output_path)
+
+        segment = AS.from_file(output_path)
+        assert abs(len(segment) - 3000) < 50
+
 
 class TestResolveFrameDirsForGroup:
     """Tests for resolve_frame_dirs_for_group()."""
@@ -499,7 +514,7 @@ class TestComposeVideos:
         boundaries = _make_rakat_boundaries(10, duration_ms=30000)
 
         with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
-            def fake_compose(frame_list, audio_file, output_file, cfg):
+            def fake_compose(frame_list, audio_file, output_file, cfg, **kw):
                 with open(output_file, "wb") as f:
                     f.write(b"fake mp4")
                 return output_file
@@ -528,7 +543,7 @@ class TestComposeVideos:
         boundaries = _make_rakat_boundaries(10, duration_ms=30000)
 
         with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
-            mock_ffmpeg.side_effect = lambda fl, af, of, c: (
+            mock_ffmpeg.side_effect = lambda fl, af, of, c, **kw: (
                 open(of, "wb").write(b"fake") or of
             )
 
@@ -553,6 +568,7 @@ class TestComposeVideos:
             for i in range(2)
         ]
 
+        from pydub import AudioSegment
         from pydub.generators import Sine
         audio = Sine(440).to_audio_segment(duration=120000)
         audio_path = str(tmp_path / "audio.wav")
@@ -560,14 +576,12 @@ class TestComposeVideos:
 
         boundaries = _make_rakat_boundaries(4, duration_ms=30000)
 
-        extracted_ranges = []
-
         with mock.patch("qvp.compose.assembler.extract_audio_segment") as mock_extract:
             mock_extract.side_effect = lambda src, start, end, out: (
                 open(out, "wb").write(b"RIFF") or out
             )
             with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
-                mock_ffmpeg.side_effect = lambda fl, af, of, c: (
+                mock_ffmpeg.side_effect = lambda fl, af, of, c, **kw: (
                     open(of, "wb").write(b"fake") or of
                 )
 
@@ -576,6 +590,9 @@ class TestComposeVideos:
         # Check extract_audio_segment was called with correct ranges
         calls = mock_extract.call_args_list
         assert len(calls) == 2
+
+        # First arg is now an AudioSegment (loaded once by compose_videos)
+        assert isinstance(calls[0][0][0], AudioSegment)
 
         # First group: rakat 1-2 → 0ms to 60000ms
         assert calls[0][0][1] == 0       # start_ms
@@ -604,7 +621,7 @@ class TestComposeVideos:
         boundaries = _make_rakat_boundaries(4, duration_ms=30000)
 
         with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
-            mock_ffmpeg.side_effect = lambda fl, af, of, c: (
+            mock_ffmpeg.side_effect = lambda fl, af, of, c, **kw: (
                 open(of, "wb").write(b"fake") or of
             )
 
@@ -627,7 +644,7 @@ class TestComposeVideos:
         boundaries = _make_rakat_boundaries(2, duration_ms=30000)
 
         with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
-            mock_ffmpeg.side_effect = lambda fl, af, of, c: (
+            mock_ffmpeg.side_effect = lambda fl, af, of, c, **kw: (
                 open(of, "wb").write(b"fake") or of
             )
 
@@ -661,6 +678,31 @@ class TestComposeVideos:
         work_dir = os.path.join(output_dir, "_compose_temp")
         assert not os.path.exists(work_dir)
 
+    def test_accepts_audiosegment_directly(self, tmp_path):
+        """Passing an AudioSegment avoids the disk load inside compose_videos."""
+        config = _make_config()
+        config["output"]["directory"] = str(tmp_path / "output")
+
+        frame_dirs = [
+            _make_frame_dir(str(tmp_path), f"set_{i}", num_frames=5)
+            for i in range(2)
+        ]
+
+        from pydub.generators import Sine
+        audio = Sine(440).to_audio_segment(duration=120000)
+
+        boundaries = _make_rakat_boundaries(4, duration_ms=30000)
+
+        with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
+            mock_ffmpeg.side_effect = lambda fl, af, of, c, **kw: (
+                open(of, "wb").write(b"fake") or of
+            )
+
+            # Pass AudioSegment directly (no file path)
+            result = compose_videos(config, frame_dirs, audio, boundaries)
+
+        assert len(result) == 2
+
     def test_custom_rakat_per_video(self, tmp_path):
         config = _make_config()
         config["rakat_per_video"] = 4
@@ -679,7 +721,7 @@ class TestComposeVideos:
         boundaries = _make_rakat_boundaries(8, duration_ms=30000)
 
         with mock.patch("qvp.compose.assembler.run_ffmpeg_compose") as mock_ffmpeg:
-            mock_ffmpeg.side_effect = lambda fl, af, of, c: (
+            mock_ffmpeg.side_effect = lambda fl, af, of, c, **kw: (
                 open(of, "wb").write(b"fake") or of
             )
 

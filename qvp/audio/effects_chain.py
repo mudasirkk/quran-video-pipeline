@@ -234,38 +234,53 @@ def process_audio(
 # ── pipeline entry point ────────────────────────────────────────
 
 
-def apply_effects(config: dict, segments: list[dict]) -> str:
+def apply_effects(
+    config: dict,
+    segments: list[dict],
+    audio: AudioSegment | None = None,
+) -> tuple[AudioSegment, str]:
     """
     Main entry point for Stage 1.5.  Called by ``pipeline.py``.
 
-    Loads the original audio, applies the configured effects chain,
-    saves the processed audio, and returns the output path.
+    Applies the configured effects chain and saves the processed
+    audio to disk.
 
     Args:
         config: Full pipeline config dict.
         segments: Segment list from Stage 1 (used for noise profile).
+        audio: Pre-loaded AudioSegment. When provided the audio is
+            used directly, avoiding a redundant disk read. If *None*,
+            the audio is loaded from ``config["input_audio"]``.
 
     Returns:
-        Path to the processed audio file (or the original path if
-        all effects are disabled / not configured).
+        ``(processed_audio, output_path)`` — the processed
+        :class:`~pydub.AudioSegment` and the path where it was saved
+        (or the original path when effects are disabled).
     """
     audio_path = config["input_audio"]
 
     if "audio_effects" not in config:
         print("  No audio effects configured -- skipping")
-        return audio_path
+        if audio is None:
+            audio = AudioSegment.from_file(audio_path)
+        return audio, audio_path
 
     effects_config = resolve_effects_config(config)
 
     if not _has_any_enabled(effects_config):
         print("  All effects disabled -- skipping audio processing")
-        return audio_path
+        if audio is None:
+            audio = AudioSegment.from_file(audio_path)
+        return audio, audio_path
 
     output_dir = config.get("output", {}).get("directory", "output/")
     os.makedirs(output_dir, exist_ok=True)
 
-    print(f"  Loading audio: {audio_path}")
-    audio = AudioSegment.from_file(audio_path)
+    if audio is None:
+        print(f"  Loading audio: {audio_path}")
+        audio = AudioSegment.from_file(audio_path)
+    else:
+        print(f"  Using pre-loaded audio (skipping disk read)")
     print(f"  Duration: {len(audio) / 1000:.1f}s")
 
     # Extract noise profile from silence segments
@@ -295,4 +310,4 @@ def apply_effects(config: dict, segments: list[dict]) -> str:
     processed.export(output_path, format="wav")
     print(f"  Saved: {output_path}")
 
-    return output_path
+    return processed, output_path

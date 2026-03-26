@@ -9,6 +9,7 @@ transformers                 # HuggingFace model loading
 # === Quran Data & Text Matching ===
 pyquran                      # 6,236 Quran verses with full diacritics
 python-Levenshtein           # Fast fuzzy string matching
+rapidfuzz                    # C++ backed fuzzy matching (ayah detection, word alignment)
 dtw-python                   # Dynamic time warping for word alignment
 requests                     # One-time API fetch for Quran text
 

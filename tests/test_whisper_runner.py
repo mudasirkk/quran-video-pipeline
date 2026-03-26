@@ -99,6 +99,7 @@ class TestClassifiedSegment:
             "duration_ms": 5000,
             "text": "",
             "keep": False,
+            "avg_probability": 0.0,
         }
         assert "words" not in d  # No words key when empty
 
@@ -600,6 +601,6 @@ class TestTranscribeSegments:
             assert isinstance(seg["duration_ms"], int)
             assert isinstance(seg["text"], str)
             assert isinstance(seg["keep"], bool)
-            assert seg["type"] in ("recitation", "takbeer", "tashahhud", "dua", "silence", "ameen")
+            assert seg["type"] in ("recitation", "takbeer", "tashahhud", "dua", "silence", "ameen", "uncertain", "speech", "prayer_movement")
             assert seg["end_ms"] > seg["start_ms"]
             assert seg["duration_ms"] == seg["end_ms"] - seg["start_ms"]
