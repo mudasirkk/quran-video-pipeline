@@ -258,28 +258,43 @@ def run_pipeline(config, start_stage=1):
             from qvp.ui.server import run_checkpoint
         theme = run_checkpoint("theme", config, clean_timeline)
 
-    # ── Stage 4: Generate Visual Frames ─────────────────────
-    if start_stage <= 4:
-        print("\n" + "=" * 60)
-        print("  Stage 4: Generating Visual Frames (30fps)")
-        print("=" * 60)
-        from qvp.visuals.frame_renderer import render_all_frames
-        frame_dirs = render_all_frames(config, clean_timeline, theme)
+    # ── Stage 4+5: Render & Compose ─────────────────────────
+    render_mode = config.get("visuals", {}).get("render_mode", "disk")
 
-    # ── Stage 5: Compose Final Videos ───────────────────────
-    if start_stage <= 5:
+    if start_stage <= 4 and render_mode == "pipe":
+        # Pipe mode: render frames directly into FFmpeg (no disk I/O)
         print("\n" + "=" * 60)
-        print("  Stage 5: Composing Final Videos")
+        print("  Stage 4+5: Render & Compose (pipe mode)")
         print("=" * 60)
-        if frame_dirs is None:
-            print("  ERROR: Cannot resume Stage 5 -- frame data not available. Run from Stage 4.")
-            sys.exit(1)
-        # Prefer in-memory AudioSegment; fall back to saved path or original
         compose_audio = processed_audio or processed_audio_path or config["input_audio"]
         if rakat_boundaries is None:
             rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
-        from qvp.compose.assembler import compose_videos
-        output_files = compose_videos(config, frame_dirs, compose_audio, rakat_boundaries)
+        from qvp.compose.assembler import compose_videos_pipe
+        output_files = compose_videos_pipe(
+            config, clean_timeline, theme, compose_audio, rakat_boundaries,
+        )
+
+    else:
+        # Disk mode: save frames to disk, then compose
+        if start_stage <= 4:
+            print("\n" + "=" * 60)
+            print("  Stage 4: Generating Visual Frames (30fps)")
+            print("=" * 60)
+            from qvp.visuals.frame_renderer import render_all_frames
+            frame_dirs = render_all_frames(config, clean_timeline, theme)
+
+        if start_stage <= 5:
+            print("\n" + "=" * 60)
+            print("  Stage 5: Composing Final Videos")
+            print("=" * 60)
+            if frame_dirs is None:
+                print("  ERROR: Cannot resume Stage 5 -- frame data not available. Run from Stage 4.")
+                sys.exit(1)
+            compose_audio = processed_audio or processed_audio_path or config["input_audio"]
+            if rakat_boundaries is None:
+                rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
+            from qvp.compose.assembler import compose_videos
+            output_files = compose_videos(config, frame_dirs, compose_audio, rakat_boundaries)
 
         print("\n" + "=" * 60)
         print("  [OK] Pipeline Complete!")

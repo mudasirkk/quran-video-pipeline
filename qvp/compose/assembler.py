@@ -25,7 +25,11 @@ import shutil
 
 from pydub import AudioSegment
 
-from qvp.compose.ffmpeg_runner import build_frame_list_file, run_ffmpeg_compose
+from qvp.compose.ffmpeg_runner import (
+    build_frame_list_file,
+    run_ffmpeg_compose,
+    run_ffmpeg_pipe_compose,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +288,129 @@ def compose_videos(
 
             output_files.append(output_path)
             print(f"    \u2192 {output_path}")
+
+    finally:
+        cleanup_work_dir(work_dir)
+
+    return output_files
+
+
+def compose_videos_pipe(
+    config: dict,
+    clean_timeline: dict,
+    theme: dict,
+    processed_audio: "str | AudioSegment",
+    rakat_boundaries: list[dict],
+) -> list[str]:
+    """Render frames and pipe directly to FFmpeg — no disk I/O for frames.
+
+    Combines Stage 4 (frame rendering) and Stage 5 (video composition)
+    into a single pass per rakat group.  Each frame is rendered in
+    memory and piped as raw bytes to FFmpeg's stdin.
+
+    Activate via ``visuals.render_mode: "pipe"`` in config.
+
+    Args:
+        config: Full pipeline config dict.
+        clean_timeline: Dict with ``"ayahs"`` key from Stage 3.
+        theme: Loaded theme dict.
+        processed_audio: Pre-loaded :class:`~pydub.AudioSegment` or
+            file path.
+        rakat_boundaries: Rakat boundary dicts.
+
+    Returns:
+        List of output MP4 file paths.
+    """
+    from qvp.visuals.frame_renderer import (
+        _group_ayahs_into_rakat_sets,
+        generate_rakat_set_frames,
+    )
+
+    output_cfg = config.get("output", {})
+    output_dir = output_cfg.get("directory", "output/")
+    filename_pattern = output_cfg.get(
+        "filename_pattern", "taraweeh_rakat_{start:02d}-{end:02d}.mp4"
+    )
+    visuals_cfg = config.get("visuals", {})
+    rakat_per_video = config.get("rakat_per_video", 2)
+    fps = visuals_cfg.get("fps", 30)
+    ms_per_frame = 1000.0 / fps
+    resolution = visuals_cfg.get("resolution", [1920, 1080])
+    width, height = resolution[0], resolution[1]
+
+    trans_cfg = visuals_cfg.get("transitions", {})
+    ameen_style = config.get("ameen", {}).get("style", "card")
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    if isinstance(processed_audio, str):
+        print(f"  Loading audio: {processed_audio}")
+        processed_audio = AudioSegment.from_file(processed_audio)
+
+    ayahs = clean_timeline.get("ayahs", [])
+    if not ayahs:
+        print("  No ayahs in timeline -- nothing to render")
+        return []
+
+    rakat_groups_timeline = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video)
+    rakat_groups_boundary = group_rakats(rakat_boundaries, rakat_per_video)
+    total_ayah_count = len(ayahs)
+    global_ayah_idx = 0
+
+    print(
+        f"  Pipe mode: rendering + composing {len(rakat_groups_boundary)} videos "
+        f"({rakat_per_video} rakats each, {fps}fps)"
+    )
+
+    work_dir = os.path.join(output_dir, "_compose_temp")
+    os.makedirs(work_dir, exist_ok=True)
+
+    output_files = []
+    background = visuals_cfg.get("background", {})
+
+    try:
+        for i, boundary_group in enumerate(rakat_groups_boundary):
+            start_rakat = boundary_group[0]["rakat"]
+            end_rakat = boundary_group[-1]["rakat"]
+
+            output_name = filename_pattern.format(start=start_rakat, end=end_rakat)
+            output_path = os.path.join(output_dir, output_name)
+
+            print(f"  [{i + 1}/{len(rakat_groups_boundary)}] Rakat {start_rakat}\u2013{end_rakat}: {output_name}")
+
+            # Extract audio segment
+            audio_start_ms = boundary_group[0]["start_ms"]
+            audio_end_ms = boundary_group[-1]["end_ms"]
+            audio_seg_path = os.path.join(
+                work_dir, f"audio_{start_rakat:02d}-{end_rakat:02d}.wav"
+            )
+            extract_audio_segment(
+                processed_audio, audio_start_ms, audio_end_ms, audio_seg_path
+            )
+            duration_s = (audio_end_ms - audio_start_ms) / 1000
+            print(f"    Audio: {duration_s:.1f}s")
+
+            # Get ayahs for this rakat group from the timeline grouping
+            if i < len(rakat_groups_timeline):
+                _, group_ayahs = rakat_groups_timeline[i]
+            else:
+                group_ayahs = []
+
+            # Generate frames and pipe to FFmpeg
+            frame_gen = generate_rakat_set_frames(
+                group_ayahs, fps, ms_per_frame, theme, trans_cfg,
+                ameen_style, global_ayah_idx, total_ayah_count,
+                config=config,
+            )
+
+            run_ffmpeg_pipe_compose(
+                frame_gen, audio_seg_path, output_path, config,
+                width=width, height=height, background=background,
+            )
+
+            global_ayah_idx += len(group_ayahs)
+            output_files.append(output_path)
+            print(f"    -> {output_path}")
 
     finally:
         cleanup_work_dir(work_dir)

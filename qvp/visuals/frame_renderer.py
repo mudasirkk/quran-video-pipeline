@@ -969,9 +969,8 @@ def _group_ayahs_into_rakat_sets(
 # ─── Per-rakat-set frame renderer ─────────────────────────────────────
 
 
-def _render_rakat_set_frames(
+def generate_rakat_set_frames(
     ayahs: list[dict],
-    frame_dir: str,
     fps: int,
     ms_per_frame: float,
     theme: dict,
@@ -979,25 +978,19 @@ def _render_rakat_set_frames(
     ameen_style: str,
     global_ayah_offset: int,
     total_ayah_count: int,
-    frame_quality: int = 95,
     config: dict | None = None,
-) -> int:
-    """
-    Render all frames for one rakat set into *frame_dir*.
+):
+    """Yield PIL Images for one rakat set (time-driven, synced to audio).
 
-    Uses a time-driven approach: generates exactly one frame per
-    ``ms_per_frame`` interval from the first ayah's start to the last
-    ayah's end.  This guarantees the frame count matches the audio
-    duration, keeping video and audio in perfect sync.
+    This is the core frame generation loop used by both disk and pipe
+    render modes.  Generates exactly one frame per ``ms_per_frame``
+    interval from the first ayah's start to the last ayah's end.
 
-    During gaps between ayahs, shows special cards (ameen, bismillah,
-    rakat labels) or holds the previous ayah's last frame.
-
-    Returns:
-        Total number of frames written.
+    Yields:
+        :class:`~PIL.Image.Image` objects in render order.
     """
     if not ayahs:
-        return 0
+        return
 
     first_ms = ayahs[0]["start_ms"]
     last_ms = ayahs[-1]["end_ms"]
@@ -1026,25 +1019,21 @@ def _render_rakat_set_frames(
         })
 
     # ── Pre-compute special card images for gaps between ayahs ─────
-    # gap_cards[i] = list of card images to show during the gap BEFORE ayah i
     gap_cards: dict[int, list[Image.Image]] = {}
     for i in range(1, len(ayahs)):
         prev_a = ayahs[i - 1]
         curr_a = ayahs[i]
         cards: list[Image.Image] = []
 
-        # Ameen after Al-Fatiha (surah 1, ayah 7)
         if (prev_a.get("surah") == 1 and prev_a.get("ayah") == 7
                 and ameen_style == "card"):
             cards.append(render_ameen_card(theme))
 
-        # Rakat label on rakat change
         pr = prev_a.get("rakat")
         cr = curr_a.get("rakat")
         if pr is not None and cr is not None and cr != pr:
             cards.append(render_rakat_label(pr, theme))
 
-        # Bismillah on surah change (non-Fatiha)
         if (prev_a.get("surah") != curr_a.get("surah")
                 and curr_a.get("surah", 0) != 1):
             cards.append(render_bismillah_card(
@@ -1057,10 +1046,9 @@ def _render_rakat_set_frames(
             gap_cards[i] = cards
 
     # ── Main frame loop (time-driven) ──────────────────────────────
-    frame_idx = 0
     prev_frame: Image.Image | None = None
-    hint_idx = 0          # efficient ayah lookup hint
-    last_printed = -1     # avoid duplicate print per ayah
+    hint_idx = 0
+    last_printed = -1
 
     duration_s = (last_ms - first_ms) / 1000
     print(f"  Rendering {total_frames} frames ({duration_s:.1f}s) for {len(ayahs)} ayahs")
@@ -1068,18 +1056,15 @@ def _render_rakat_set_frames(
     for frame_num in range(total_frames):
         t = first_ms + frame_num * ms_per_frame
 
-        # Advance hint past ayahs that have ended
         while (hint_idx < len(ayahs) - 1
                and ayahs[hint_idx]["end_ms"] < t):
             hint_idx += 1
 
         ayah = ayahs[hint_idx]
 
-        # ── Is time t within this ayah? ────────────────────────
         if ayah["start_ms"] <= t <= ayah["end_ms"]:
             ac = ayah_cache[hint_idx]
 
-            # Print progress on first frame of each new ayah
             if hint_idx != last_printed:
                 s = ayah.get("surah", 0)
                 a = ayah.get("ayah", 0)
@@ -1105,8 +1090,6 @@ def _render_rakat_set_frames(
                 config=config,
             )
         else:
-            # ── In a gap between ayahs ─────────────────────────
-            # Determine which gap: we are before ayah[hint_idx]
             next_idx = hint_idx if t < ayah["start_ms"] else min(hint_idx + 1, len(ayahs) - 1)
 
             if next_idx in gap_cards:
@@ -1123,7 +1106,6 @@ def _render_rakat_set_frames(
             elif prev_frame is not None:
                 frame = prev_frame
             else:
-                # Edge case: gap before first ayah, no previous frame
                 ac = ayah_cache[0]
                 frame = render_ayah_frame(
                     ac["words"], ayahs[0]["start_ms"], theme,
@@ -1135,11 +1117,33 @@ def _render_rakat_set_frames(
                     config=config,
                 )
 
-        _save_frame(frame, frame_dir, frame_idx, quality=frame_quality, config=config)
-        frame_idx += 1
+        yield frame
         prev_frame = frame
 
-    print(f"    Total: {frame_idx} frames ({frame_idx / fps:.1f}s)", flush=True)
+    print(f"    Total: {total_frames} frames ({total_frames / fps:.1f}s)", flush=True)
+
+
+def _render_rakat_set_frames(
+    ayahs: list[dict],
+    frame_dir: str,
+    fps: int,
+    ms_per_frame: float,
+    theme: dict,
+    trans_cfg: dict,
+    ameen_style: str,
+    global_ayah_offset: int,
+    total_ayah_count: int,
+    frame_quality: int = 95,
+    config: dict | None = None,
+) -> int:
+    """Render frames for one rakat set to disk (wraps the generator)."""
+    frame_idx = 0
+    for frame in generate_rakat_set_frames(
+        ayahs, fps, ms_per_frame, theme, trans_cfg, ameen_style,
+        global_ayah_offset, total_ayah_count, config=config,
+    ):
+        _save_frame(frame, frame_dir, frame_idx, quality=frame_quality, config=config)
+        frame_idx += 1
     return frame_idx
 
 
