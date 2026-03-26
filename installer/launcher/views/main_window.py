@@ -327,7 +327,7 @@ class MainWindow(customtkinter.CTk):
 
         customtkinter.CTkLabel(
             dialog,
-            text="Version 1.0.0",
+            text="Version 1.1.0",
             font=customtkinter.CTkFont(size=13),
             text_color="gray60",
         ).pack()

@@ -11,7 +11,7 @@
 ; ============================================================
 
 #define MyAppName "Quran Video Pipeline"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "QVP"
 #define MyAppURL "https://github.com/mudasirkk/quran-video-pipeline"
 #define MyAppExeName "pythonw.exe"
