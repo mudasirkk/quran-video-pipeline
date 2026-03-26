@@ -94,11 +94,31 @@ def run_pipeline(config, start_stage=1):
         print("\n" + "=" * 60)
         print("  Stage 2: Classify Segments (Recitation / Takbeer / Silence)")
         print("=" * 60)
-        if segments is None:
-            segments = _load_checkpoint(config, "segments.json")
-        from qvp.transcribe.whisper_runner import transcribe_segments
+
+        # Choose transcription backend
+        whisper_backend = config.get("whisper", {}).get("backend", "faster-whisper")
+        use_whisperx = False
+
+        if whisper_backend == "whisperx":
+            from qvp.transcribe.whisperx_runner import is_available
+            if is_available():
+                use_whisperx = True
+                print("  Backend: WhisperX (full-audio + wav2vec2 alignment)")
+            else:
+                print("  WARNING: whisperx not installed — falling back to faster-whisper")
+
+        if use_whisperx:
+            from qvp.transcribe.whisperx_runner import transcribe_full_audio
+            classified = transcribe_full_audio(config, audio=raw_audio)
+        else:
+            if not use_whisperx and whisper_backend != "whisperx":
+                print("  Backend: faster-whisper (per-segment)")
+            if segments is None:
+                segments = _load_checkpoint(config, "segments.json")
+            from qvp.transcribe.whisper_runner import transcribe_segments
+            classified = transcribe_segments(config, segments, audio=raw_audio)
+
         from qvp.transcribe.rakat_detector import detect_rakat_boundaries
-        classified = transcribe_segments(config, segments, audio=raw_audio)
         rakat_boundaries = detect_rakat_boundaries(classified)
 
         # ── Checkpoint 1: Review ────────────────────────────

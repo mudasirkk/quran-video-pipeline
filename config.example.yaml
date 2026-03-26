@@ -31,14 +31,17 @@ silence:
 
 # --- Whisper Model ---
 whisper:
+  backend: "faster-whisper"     # "faster-whisper" (default, per-segment) or "whisperx" (full-audio + wav2vec2 word alignment)
   model: "tarteel-ai/whisper-base-ar-quran"  # Quran-specific fine-tune (5.75% WER)
   # Alternatives:
   #   "tarteel-ai/whisper-tiny-ar-quran"     — fastest, ~8-10% WER, ~150MB
   #   "tarteel-ai/whisper-base-ar-quran"     — recommended, 5.75% WER, ~290MB
   #   "IJyad/whisper-large-v3-Tarteel"       — most accurate, ~3-4% WER, ~3GB (needs 6+ GB VRAM)
+  #   For WhisperX backend, standard models work best: "large-v3", "medium", "base"
   language: "ar"
   device: "auto"                # "auto" (uses GPU if available), "cuda", or "cpu"
   compute_type: "int8"          # "int8" (fast, low memory), "float16" (GPU), "float32" (most accurate)
+  # whisperx_batch_size: 16     # WhisperX only: batch size for parallel transcription (reduce if OOM)
 
 # --- Audio Effects ---
 audio_effects:

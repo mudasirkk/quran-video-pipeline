@@ -5,6 +5,9 @@
 faster-whisper>=1.0.0        # 4x faster Whisper inference via CTranslate2
 torch>=2.0                   # PyTorch backend (CPU or CUDA auto-detected)
 transformers                 # HuggingFace model loading
+# whisperx                   # Optional: full-audio transcription + wav2vec2 word alignment
+                             #   Install with: pip install whisperx
+                             #   Enable in config.yaml: whisper.backend: "whisperx"
 
 # === Quran Data & Text Matching ===
 pyquran                      # 6,236 Quran verses with full diacritics
