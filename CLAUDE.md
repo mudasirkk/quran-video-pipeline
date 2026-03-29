@@ -59,11 +59,19 @@ Stage 5   qvp/compose/assembler.py     -> output/*.mp4 (one per rakat set)
 
 **Review modes:** `always` (browser checkpoint), `auto` (skip if confidence above threshold), `skip` (no review). Controlled by `review.mode` in config.
 
+## Checkpoint System
+
+All stages save JSON checkpoints via `_save_checkpoint()` in `pipeline.py`. Checkpoints are also re-saved after browser review modifies data. This ensures `--stage N` resume always works. Key checkpoints: `segments.json`, `classified_segments.json`, `rakat_boundaries.json`, `clean_timeline.json`.
+
 ## Conventions
 
 - Dataclasses for structured data throughout (Segment, ClassifiedSegment, AlignedWord, WordEvent, etc.)
-- Each module has a detailed docstring explaining input/output data shapes and algorithms
 - Arabic text normalization via `qvp/quran/text_utils.py::normalize_arabic` - used pervasively for fuzzy matching
 - Confidence scores on all detection results (segments, ayahs) drive auto-review decisions
 - Audio effects support universal defaults + per-reciter profile overrides in config
 - Lazy imports in `pipeline.py` to avoid loading heavy ML models until needed
+
+## Orchestration
+
+- `orchestration/TODO.md` — Active to-do items (remove when completed)
+- `orchestration/LEARNING.md` — AI agent learnings from user feedback (keep concise, remove stale entries)

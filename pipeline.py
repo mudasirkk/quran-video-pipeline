@@ -12,6 +12,7 @@ Usage:
 """
 
 import argparse
+import json
 import yaml
 import sys
 import os
@@ -70,7 +71,6 @@ def _validate_config(config, path="config.yaml"):
 
 def _load_checkpoint(config, filename):
     """Load a JSON checkpoint file from the output directory."""
-    import json
     output_dir = config.get("output", {}).get("directory", "output/")
     path = os.path.join(output_dir, filename)
     if not os.path.exists(path):
@@ -78,8 +78,20 @@ def _load_checkpoint(config, filename):
         sys.exit(1)
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    print(f"  Loaded checkpoint: {path} ({len(data)} items)")
+    label = "items" if isinstance(data, list) else "keys"
+    print(f"  Loaded checkpoint: {path} ({len(data)} {label})")
     return data
+
+
+def _save_checkpoint(config, filename, data):
+    """Save a JSON checkpoint file to the output directory."""
+    output_dir = config.get("output", {}).get("directory", "output/")
+    os.makedirs(output_dir, exist_ok=True)
+    path = os.path.join(output_dir, filename)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    label = "items" if isinstance(data, list) else "keys"
+    print(f"  Saved checkpoint: {path} ({len(data)} {label})")
 
 
 def run_pipeline(config, start_stage=1):
@@ -154,6 +166,7 @@ def run_pipeline(config, start_stage=1):
 
         from qvp.transcribe.rakat_detector import detect_rakat_boundaries
         rakat_boundaries = detect_rakat_boundaries(classified)
+        _save_checkpoint(config, "rakat_boundaries.json", rakat_boundaries)
 
         # ── Checkpoint 1: Review ────────────────────────────
         from qvp.ui.auto_review import get_review_config, should_auto_approve_segments
@@ -167,6 +180,7 @@ def run_pipeline(config, start_stage=1):
             print("\n  [PAUSE] Opening browser for segment review (Checkpoint 1)...")
             from qvp.ui.server import run_checkpoint
             classified = run_checkpoint("segments", config, classified, rakat_boundaries)
+            _save_checkpoint(config, "classified_segments.json", classified)
 
     # ── Stage 3: Ayah + Word Detection ──────────────────────
     if start_stage <= 3:
@@ -282,6 +296,7 @@ def run_pipeline(config, start_stage=1):
             timeline["english"] = get_english(timeline["surah"], timeline["ayah"])
 
         clean_timeline = {"ayahs": ayah_timelines}
+        _save_checkpoint(config, "clean_timeline.json", clean_timeline)
 
         # ── Checkpoint 2: Review ────────────────────────────
         from qvp.ui.auto_review import get_review_config, should_auto_approve_ayahs
@@ -293,9 +308,9 @@ def run_pipeline(config, start_stage=1):
             print("\n  [AUTO] All ayahs confident — auto-approved (Checkpoint 2)")
         else:
             print("\n  [PAUSE] Opening browser for ayah review (Checkpoint 2)...")
-            if "run_checkpoint" not in dir():
-                from qvp.ui.server import run_checkpoint
+            from qvp.ui.server import run_checkpoint
             clean_timeline = run_checkpoint("ayahs", config, clean_timeline)
+            _save_checkpoint(config, "clean_timeline.json", clean_timeline)
 
     # ── Checkpoint 3: Theme Selection ───────────────────────
     if start_stage <= 4:
@@ -314,8 +329,7 @@ def run_pipeline(config, start_stage=1):
             theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
             theme = get_theme(theme_name)
         else:
-            if "run_checkpoint" not in dir():
-                from qvp.ui.server import run_checkpoint
+            from qvp.ui.server import run_checkpoint
             theme = run_checkpoint("theme", config, clean_timeline)
 
     # ── Stage 4+5: Render & Compose ─────────────────────────
