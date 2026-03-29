@@ -72,6 +72,6 @@ All stages save JSON checkpoints via `_save_checkpoint()` in `pipeline.py`. Chec
 - Lazy imports in `pipeline.py` to avoid loading heavy ML models until needed
 
 ## Orchestration
-
+**Any task greater than 3 steps require a To-Do list added to `orchestration/TODO.md` and a plan that is approved by the user. Trivial tasks (3 steps or less) can be done automatically**
 - `orchestration/TODO.md` — Active to-do items (remove when completed)
 - `orchestration/LEARNING.md` — AI agent learnings from user feedback (keep concise, remove stale entries)
