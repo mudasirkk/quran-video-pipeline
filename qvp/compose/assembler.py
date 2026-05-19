@@ -352,7 +352,9 @@ def compose_videos_pipe(
         print("  No ayahs in timeline -- nothing to render")
         return []
 
-    rakat_groups_timeline = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video)
+    rakat_groups_timeline = _group_ayahs_into_rakat_sets(
+        ayahs, rakat_per_video, rakat_boundaries,
+    )
     rakat_groups_boundary = group_rakats(rakat_boundaries, rakat_per_video)
     total_ayah_count = len(ayahs)
     global_ayah_idx = 0

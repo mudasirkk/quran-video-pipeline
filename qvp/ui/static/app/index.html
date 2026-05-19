@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QVP — Quran Video Pipeline</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Amiri:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=5">
+</head>
+<body data-theme="dark">
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <script type="text/babel" src="components/Sidebar.jsx"></script>
+  <script type="text/babel" src="components/SetupScreen.jsx"></script>
+  <script type="text/babel" src="components/ProjectScreen.jsx"></script>
+  <script type="text/babel" src="components/ProcessingScreen.jsx"></script>
+  <script type="text/babel" src="components/ReviewScreens.jsx"></script>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+      "colorMode": "dark",
+      "stageStyle": "pipeline",
+      "errorState": "none"
+    }/*EDITMODE-END*/;
+
+    function TweaksPanel({ visible, tweaks, setTweaks }) {
+      const OptionGroup = ({ label, value, options, onChange }) => (
+        <div className="tweak">
+          <div className="tweak__label">{label}</div>
+          <div className="tweak__options">
+            {options.map(o => (
+              <button
+                key={o.value}
+                className={'tweak__option' + (value === o.value ? ' tweak__option--active' : '')}
+                onClick={() => onChange(o.value)}
+              >{o.label}</button>
+            ))}
+          </div>
+        </div>
+      );
+
+      const update = (key, val) => {
+        const next = { ...tweaks, [key]: val };
+        setTweaks(next);
+        try {
+          window.parent.postMessage({ type: '__edit_mode_set_keys', edits: { [key]: val } }, '*');
+        } catch (e) {}
+      };
+
+      return (
+        <div className={'tweaks' + (visible ? ' visible' : '')}>
+          <div className="tweaks__head">Tweaks</div>
+          <div className="tweaks__body">
+            <OptionGroup
+              label="Color mode"
+              value={tweaks.colorMode}
+              options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]}
+              onChange={v => update('colorMode', v)}
+            />
+            <OptionGroup
+              label="Stage display"
+              value={tweaks.stageStyle}
+              options={[
+                { value: 'card', label: 'Card' },
+                { value: 'list', label: 'List' },
+                { value: 'pipeline', label: 'Pipe' },
+              ]}
+              onChange={v => update('stageStyle', v)}
+            />
+            <OptionGroup
+              label="Error preview"
+              value={tweaks.errorState}
+              options={[
+                { value: 'none', label: 'None' },
+                { value: 'stage-fail', label: 'Stage fail' },
+                { value: 'gpu-missing', label: 'No GPU' },
+              ]}
+              onChange={v => update('errorState', v)}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [screen, setScreenRaw] = useState(() => localStorage.getItem('qvp_screen') || 'setup');
+      const [tweaks, setTweaks] = useState(TWEAK_DEFAULTS);
+      const [tweaksVisible, setTweaksVisible] = useState(false);
+      const [stageState, setStageState] = useState({ current: 0, progress: 0, stageResults: {}, errorStage: null, pausedForReview: null });
+
+      const setScreen = (s) => {
+        setScreenRaw(s);
+        localStorage.setItem('qvp_screen', s);
+      };
+
+      // Apply theme
+      useEffect(() => {
+        document.body.setAttribute('data-theme', tweaks.colorMode === 'light' ? 'light' : 'dark');
+      }, [tweaks.colorMode]);
+
+      // Edit-mode toggle handshake
+      useEffect(() => {
+        const handler = (e) => {
+          if (!e.data || typeof e.data !== 'object') return;
+          if (e.data.type === '__activate_edit_mode') setTweaksVisible(true);
+          if (e.data.type === '__deactivate_edit_mode') setTweaksVisible(false);
+        };
+        window.addEventListener('message', handler);
+        try { window.parent.postMessage({ type: '__edit_mode_available' }, '*'); } catch (e) {}
+        return () => window.removeEventListener('message', handler);
+      }, []);
+
+      // Reset stage state when user navigates back to process from far away
+      useEffect(() => {
+        if (screen === 'process' && stageState.current >= STAGES_LEN) {
+          setStageState({ current: 0, progress: 0, stageResults: {}, errorStage: null, pausedForReview: null });
+        }
+      }, [screen]);
+
+      // Reset on error-state tweak change
+      const prevError = React.useRef(tweaks.errorState);
+      useEffect(() => {
+        if (prevError.current !== tweaks.errorState) {
+          prevError.current = tweaks.errorState;
+          if (screen === 'process') {
+            setStageState({ current: 0, progress: 0, stageResults: {}, errorStage: null, pausedForReview: null });
+          }
+        }
+      }, [tweaks.errorState]);
+
+      const STAGES_LEN = 6;
+
+      // Reset pipeline state so "+ New project" from Done starts fresh
+      const resetPipeline = () => {
+        setStageState({ current: 0, progress: 0, stageResults: {}, errorStage: null, pausedForReview: null });
+      };
+
+      const renderScreen = () => {
+        switch (screen) {
+          case 'setup':        return <SetupScreen        setScreen={setScreen} tweaks={tweaks} />;
+          case 'project':      return <ProjectScreen      setScreen={setScreen} />;
+          case 'process':      return <ProcessingScreen   setScreen={setScreen} tweaks={tweaks} stageState={stageState} setStageState={setStageState} />;
+          case 'review-seg':   return <ReviewSegmentsScreen setScreen={setScreen} setStageState={setStageState} />;
+          case 'review-ayah':  return <ReviewAyahsScreen  setScreen={setScreen} setStageState={setStageState} />;
+          case 'review-theme': return <ReviewThemeScreen  setScreen={setScreen} setStageState={setStageState} />;
+          case 'done':         return <DoneScreen         setScreen={setScreen} resetPipeline={resetPipeline} />;
+          default:             return <SetupScreen        setScreen={setScreen} tweaks={tweaks} />;
+        }
+      };
+
+      return (
+        <div className="app">
+          <Sidebar screen={screen} stageState={stageState} />
+          <main className="main" data-screen-label={screen}>
+            {renderScreen()}
+          </main>
+          <TweaksPanel visible={tweaksVisible} tweaks={tweaks} setTweaks={setTweaks} />
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>

@@ -21,6 +21,21 @@ import tempfile
 logger = logging.getLogger(__name__)
 
 
+def _find_ffmpeg_winget() -> str | None:
+    """Search WinGet package directories for ffmpeg on Windows."""
+    if os.name != "nt":
+        return None
+    winget_pkgs = os.path.join(
+        os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages",
+    )
+    if not os.path.isdir(winget_pkgs):
+        return None
+    for root, _dirs, files in os.walk(winget_pkgs):
+        if "ffmpeg.exe" in files:
+            return os.path.join(root, "ffmpeg.exe")
+    return None
+
+
 def check_ffmpeg() -> str:
     """
     Verify that ffmpeg is available on PATH and actually runs.
@@ -33,6 +48,12 @@ def check_ffmpeg() -> str:
         RuntimeError: If ffmpeg is found but fails to execute (e.g. missing DLLs).
     """
     ffmpeg_path = shutil.which("ffmpeg")
+
+    # Fallback: check WinGet package directory (common on Windows after
+    # `winget install Gyan.FFmpeg` when the PATH hasn't been refreshed).
+    if ffmpeg_path is None:
+        ffmpeg_path = _find_ffmpeg_winget()
+
     if ffmpeg_path is None:
         raise FileNotFoundError(
             "ffmpeg not found in PATH. Install it from https://ffmpeg.org/download.html"

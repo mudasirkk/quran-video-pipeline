@@ -240,13 +240,87 @@ def classify_segment(
     )
 
 
+# ─── CUDA / DLL helpers ──────────────────────────────────────────────
+
+_nvidia_dirs_registered = False
+
+
+def _register_nvidia_dll_dirs():
+    """Register NVIDIA pip-package DLL directories on Windows.
+
+    Packages like ``nvidia-cublas-cu12`` install DLLs under
+    ``site-packages/nvidia/<lib>/bin/``.  CTranslate2 loads cuBLAS via
+    the system DLL search order, so we prepend these directories to PATH
+    (``os.add_dll_directory`` alone isn't enough because CTranslate2's
+    native code uses ``LoadLibrary`` which follows PATH but not the
+    Python-specific DLL directory list).
+    """
+    global _nvidia_dirs_registered
+    if _nvidia_dirs_registered:
+        return
+    _nvidia_dirs_registered = True
+
+    import os
+    import site
+
+    added = []
+    for sp in site.getsitepackages():
+        nvidia_root = os.path.join(sp, "nvidia")
+        if not os.path.isdir(nvidia_root):
+            continue
+        for lib_name in os.listdir(nvidia_root):
+            bin_dir = os.path.join(nvidia_root, lib_name, "bin")
+            if os.path.isdir(bin_dir):
+                # Add to PATH so LoadLibrary can find the DLLs
+                if bin_dir not in os.environ.get("PATH", ""):
+                    os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+                    added.append(bin_dir)
+                # Also register via add_dll_directory for completeness
+                try:
+                    os.add_dll_directory(bin_dir)
+                except OSError:
+                    pass
+
+    if added:
+        print(f"  Registered {len(added)} NVIDIA DLL directories")
+
+
+def _detect_cuda_device() -> str:
+    """Detect whether CUDA is available, preferring CTranslate2's own check.
+
+    Returns ``"cuda"`` or ``"cpu"``.
+    """
+    try:
+        import ctranslate2
+        ctranslate2.get_supported_compute_types("cuda")
+        return "cuda"
+    except Exception:
+        pass
+
+    try:
+        import torch
+        if torch.cuda.is_available():
+            return "cuda"
+    except ImportError:
+        pass
+
+    return "cpu"
+
+
 # ─── Whisper transcription ───────────────────────────────────────────
 
 
 def _load_model(config: dict):
     """Load the faster-whisper model from config settings."""
     import os
+    import sys
     from pathlib import Path
+
+    # On Windows, NVIDIA pip packages (nvidia-cublas-cu12, etc.) install DLLs
+    # in site-packages/nvidia/*/bin/ which isn't on the default DLL search
+    # path.  Register those directories so CTranslate2 can find cublas64_12.dll.
+    if sys.platform == "win32":
+        _register_nvidia_dll_dirs()
 
     from faster_whisper import WhisperModel
 
@@ -255,70 +329,91 @@ def _load_model(config: dict):
     device = whisper_cfg.get("device", "auto")
     compute_type = whisper_cfg.get("compute_type", "int8")
 
-    # Auto-detect device
+    # Auto-detect device — try CTranslate2 first (works even when PyTorch
+    # is CPU-only), fall back to PyTorch, then default to CPU.
     if device == "auto":
-        import torch
-
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+        device = _detect_cuda_device()
 
     # CPU doesn't support float16
     if device == "cpu" and compute_type == "float16":
         compute_type = "int8"
 
-    # Check for pre-converted CTranslate2 model; convert on-the-fly if missing
+    # If the user passed a local CT2 directory, trust them and load directly.
+    if Path(model_name).is_dir() and (Path(model_name) / "model.bin").exists():
+        print(f"  Loading Whisper model (local CT2): {model_name} "
+              f"(device={device}, compute={compute_type})")
+        return WhisperModel(model_name, device=device, compute_type=compute_type)
+
+    # Otherwise the model_name is an HF repo id. faster-whisper only loads
+    # CTranslate2 layouts, and the Tarteel fine-tunes ship as transformers
+    # weights — so we always convert to CT2 and cache the result.
+    ct2_path = _ensure_ct2_model(model_name, quantization="int8")
+
+    print(f"  Loading Whisper model: {ct2_path} "
+          f"(device={device}, compute={compute_type})")
+    return WhisperModel(str(ct2_path), device=device, compute_type=compute_type)
+
+
+def _ct2_cache_root() -> "Path":
+    """Directory where we store CTranslate2-converted whisper models.
+
+    Prefers $HF_HOME/ct2 when set (keeps everything in one cache), falls back
+    to ~/.cache/qvp/ct2 otherwise. Creating dirs is the caller's job.
+    """
+    import os
+    from pathlib import Path
     hf_home = os.environ.get("HF_HOME", "")
     if hf_home:
-        ct2_path = Path(hf_home) / "ct2" / model_name.replace("/", "--")
-        if (ct2_path / "model.bin").exists():
-            model_name = str(ct2_path)
-        else:
-            # Model not yet converted — download and convert to CTranslate2
-            print(f"  Converting model {model_name} to CTranslate2 format (first run)...")
-            import shutil
+        return Path(hf_home) / "ct2"
+    return Path.home() / ".cache" / "qvp" / "ct2"
 
-            import ctranslate2
-            from huggingface_hub import hf_hub_download
 
-            ct2_path.mkdir(parents=True, exist_ok=True)
-            converter = ctranslate2.converters.TransformersConverter(model_name)
-            converter.convert(str(ct2_path), quantization="int8", force=True)
+def _ensure_ct2_model(repo_id: str, *, quantization: str = "int8") -> "Path":
+    """Download a transformers-format whisper model from HF, convert it to
+    CTranslate2, cache the result, and return the cache path. Idempotent —
+    returns immediately if the converted model is already on disk."""
+    import shutil
+    from pathlib import Path
 
-            # Copy tokenizer files needed by faster-whisper
-            for fname in [
-                "tokenizer.json",
-                "preprocessor_config.json",
-                "vocabulary.json",
-                "vocabulary.txt",
-            ]:
-                try:
-                    src = hf_hub_download(model_name, fname)
-                    shutil.copy2(src, ct2_path / fname)
-                except Exception:
-                    pass
+    ct2_path = _ct2_cache_root() / repo_id.replace("/", "--")
+    if (ct2_path / "model.bin").exists():
+        return ct2_path
 
-            # If no tokenizer.json exists (some models only ship slow
-            # tokenizer components), generate one from the HF tokenizer.
-            # Without this, faster-whisper falls back to openai/whisper-tiny's
-            # tokenizer which has DIFFERENT token IDs for <|transcribe|> and
-            # <|translate|> than large-v3 models — causing the model to
-            # translate instead of transcribe.
-            if not (ct2_path / "tokenizer.json").exists():
-                try:
-                    from transformers import WhisperTokenizer
+    print(f"  Converting {repo_id} to CTranslate2 format (first run)…")
+    import ctranslate2
+    from huggingface_hub import hf_hub_download
 
-                    hf_tok = WhisperTokenizer.from_pretrained(model_name)
-                    hf_tok.backend_tokenizer.save(
-                        str(ct2_path / "tokenizer.json")
-                    )
-                    print("  Generated tokenizer.json from HF tokenizer.")
-                except Exception as exc:
-                    print(f"  Warning: could not generate tokenizer.json: {exc}")
+    ct2_path.mkdir(parents=True, exist_ok=True)
+    converter = ctranslate2.converters.TransformersConverter(repo_id)
+    converter.convert(str(ct2_path), quantization=quantization, force=True)
 
-            print(f"  Conversion complete.")
-            model_name = str(ct2_path)
+    for fname in [
+        "tokenizer.json",
+        "preprocessor_config.json",
+        "vocabulary.json",
+        "vocabulary.txt",
+    ]:
+        try:
+            src = hf_hub_download(repo_id, fname)
+            shutil.copy2(src, ct2_path / fname)
+        except Exception:
+            pass
 
-    print(f"  Loading Whisper model: {model_name} (device={device}, compute={compute_type})")
-    return WhisperModel(model_name, device=device, compute_type=compute_type)
+    # Some whisper fine-tunes only ship a slow tokenizer — regenerate the
+    # fast tokenizer.json from it so faster-whisper doesn't fall back to
+    # openai/whisper-tiny's vocab (different special-token IDs → silent
+    # translate-instead-of-transcribe bug).
+    if not (ct2_path / "tokenizer.json").exists():
+        try:
+            from transformers import WhisperTokenizer
+            hf_tok = WhisperTokenizer.from_pretrained(repo_id)
+            hf_tok.backend_tokenizer.save(str(ct2_path / "tokenizer.json"))
+            print("  Generated tokenizer.json from HF tokenizer.")
+        except Exception as exc:
+            print(f"  Warning: could not generate tokenizer.json: {exc}")
+
+    print("  Conversion complete.")
+    return ct2_path
 
 
 def transcribe_audio_segment(
@@ -477,11 +572,24 @@ def transcribe_segments(
             print(f"      -> {text[:80]}{'...' if len(text) > 80 else ''}")
         transcriptions.append((text, words))
 
-    # Release reference to Whisper model – do NOT use `del` + gc.collect()
+    # Release Whisper model and flush GPU memory.  We avoid `del model`
     # because CTranslate2's CUDA destructor can crash (0xC0000005) on Windows
-    # when forced to run synchronously.  Setting to None drops the reference;
-    # Python's GC will reclaim it later without the immediate native teardown.
+    # when forced to run synchronously.  Dropping the reference first, then
+    # flushing the CUDA cache separately, prevents both 0xC0000005 and the
+    # 0xC0000409 (stack buffer overrun) that occurs when Stage 3 allocates
+    # into stale GPU memory.
     model = None
+
+    import gc
+    gc.collect()
+    device = config.get("whisper", {}).get("device", "auto")
+    if device == "auto" or device == "cuda":
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except ImportError:
+            pass
 
     # Classify all segments
     classified = classify_segments(segments, transcriptions)

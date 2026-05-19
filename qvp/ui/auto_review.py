@@ -122,6 +122,8 @@ def get_review_config(config: dict) -> tuple[str, float]:
     review = config.get("review", {})
     mode = review.get("mode", "always")
     threshold = review.get("confidence_threshold", 0.80)
-    if mode not in ("auto", "always", "skip"):
+    if mode == "block":
+        mode = "always"
+    elif mode not in ("auto", "always", "skip"):
         mode = "always"
     return mode, threshold

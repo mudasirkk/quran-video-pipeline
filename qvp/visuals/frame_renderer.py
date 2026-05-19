@@ -927,39 +927,49 @@ def _save_frame(
 def _group_ayahs_into_rakat_sets(
     ayahs: list[dict],
     rakat_per_video: int,
+    rakat_boundaries: list[dict] | None = None,
 ) -> list[tuple[str, list[dict]]]:
     """
     Group ayahs into rakat sets for frame directory organisation.
 
-    If ayahs have a ``rakat`` field, they are grouped by rakat number
-    into sets of *rakat_per_video*.  Otherwise all ayahs go into a
-    single group called ``all_frames``.
+    If ``rakat_boundaries`` is supplied, groups follow the canonical rakat
+    numbering from the boundaries — this keeps the frame-dir grouping in
+    lock-step with :func:`qvp.compose.assembler.group_rakats`, even when
+    some rakats have no transcribed ayahs.  Empty groups are still emitted
+    (with an empty ayah list) so positional indexing between the renderer
+    and the composer stays aligned.
+
+    Falls back to grouping by rakat numbers found on the ayahs themselves,
+    or to a single ``all_frames`` group if no ayah has a ``rakat`` field.
 
     Returns:
         List of ``(directory_name, ayahs)`` tuples.
     """
-    if not ayahs:
+    if not ayahs and not rakat_boundaries:
         return []
 
-    has_rakat = any(a.get("rakat") is not None for a in ayahs)
+    # Canonical rakat list: from boundaries if given, else inferred from ayahs.
+    if rakat_boundaries:
+        canonical = sorted({b["rakat"] for b in rakat_boundaries})
+    else:
+        has_rakat = any(a.get("rakat") is not None for a in ayahs)
+        if not has_rakat:
+            return [("all_frames", ayahs)]
+        canonical = sorted({a.get("rakat", 1) for a in ayahs})
 
-    if not has_rakat:
-        return [("all_frames", ayahs)]
-
-    # Group ayahs by rakat number
     by_rakat: dict[int, list[dict]] = {}
     for a in ayahs:
-        r = a.get("rakat", 1)
+        r = a.get("rakat")
+        if r is None:
+            continue
         by_rakat.setdefault(r, []).append(a)
 
-    sorted_rakats = sorted(by_rakat.keys())
-
     groups: list[tuple[str, list[dict]]] = []
-    for i in range(0, len(sorted_rakats), rakat_per_video):
-        set_rakats = sorted_rakats[i : i + rakat_per_video]
+    for i in range(0, len(canonical), rakat_per_video):
+        set_rakats = canonical[i : i + rakat_per_video]
         set_ayahs: list[dict] = []
         for r in set_rakats:
-            set_ayahs.extend(by_rakat[r])
+            set_ayahs.extend(by_rakat.get(r, []))
         label = f"rakat_{set_rakats[0]:02d}-{set_rakats[-1]:02d}"
         groups.append((label, set_ayahs))
 
@@ -1154,6 +1164,7 @@ def render_all_frames(
     config: dict,
     clean_timeline: dict,
     theme: dict,
+    rakat_boundaries: list[dict] | None = None,
 ) -> list[str]:
     """
     Generate all video frames at 30fps for the full recording.
@@ -1206,7 +1217,15 @@ def render_all_frames(
         print("  No ayahs in timeline -- nothing to render")
         return []
 
-    groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video)
+    # Build rakat-boundary map so we know how long each group's audio spans
+    # — used to render placeholder frames when a boundary group has no
+    # transcribed ayahs.
+    rb_by_rakat: dict[int, dict] = {}
+    if rakat_boundaries:
+        for b in rakat_boundaries:
+            rb_by_rakat[b["rakat"]] = b
+
+    groups = _group_ayahs_into_rakat_sets(ayahs, rakat_per_video, rakat_boundaries)
     total_ayah_count = len(ayahs)
     global_ayah_idx = 0
 
@@ -1221,19 +1240,31 @@ def render_all_frames(
             shutil.rmtree(frame_dir)
         os.makedirs(frame_dir, exist_ok=True)
 
-        frame_count = _render_rakat_set_frames(
-            group_ayahs,
-            frame_dir,
-            fps,
-            ms_per_frame,
-            theme,
-            trans_cfg,
-            ameen_style,
-            global_ayah_idx,
-            total_ayah_count,
-            frame_quality=frame_quality,
-            config=config,
-        )
+        if group_ayahs:
+            frame_count = _render_rakat_set_frames(
+                group_ayahs,
+                frame_dir,
+                fps,
+                ms_per_frame,
+                theme,
+                trans_cfg,
+                ameen_style,
+                global_ayah_idx,
+                total_ayah_count,
+                frame_quality=frame_quality,
+                config=config,
+            )
+        else:
+            # Empty ayah group: render a theme-background placeholder for
+            # the rakat's duration so the composer still gets a frame set.
+            first_r, last_r = _parse_rakat_label_range(set_label)
+            start_ms = rb_by_rakat.get(first_r, {}).get("start_ms", 0)
+            end_ms = rb_by_rakat.get(last_r, {}).get("end_ms", start_ms + 1000)
+            frame_count = _render_placeholder_frames(
+                frame_dir, fps, ms_per_frame, theme, end_ms - start_ms,
+                frame_quality=frame_quality, config=config,
+            )
+            print(f"    {set_label}: no ayahs detected — placeholder only")
 
         global_ayah_idx += len(group_ayahs)
         frame_dirs.append(frame_dir)
@@ -1241,3 +1272,52 @@ def render_all_frames(
         print(f"    {set_label}: {frame_count} frames ({duration_s:.1f}s)")
 
     return frame_dirs
+
+
+def _parse_rakat_label_range(label: str) -> tuple[int, int]:
+    """Parse 'rakat_01-02' → (1, 2)."""
+    try:
+        _, rng = label.split("_", 1)
+        a, b = rng.split("-")
+        return int(a), int(b)
+    except (ValueError, IndexError):
+        return 1, 1
+
+
+def _render_placeholder_frames(
+    frame_dir: str,
+    fps: int,
+    ms_per_frame: float,
+    theme: dict,
+    duration_ms: int,
+    *,
+    frame_quality: int = 95,
+    config: dict | None = None,
+) -> int:
+    """Write the theme-background image as the first frame and link every
+    other frame to it — gives the composer a valid frame sequence without
+    re-encoding identical frames N thousand times.
+    """
+    total_frames = max(1, int(duration_ms / ms_per_frame))
+    visuals_cfg = (config or {}).get("visuals", {})
+    resolution = visuals_cfg.get("resolution", [1920, 1080])
+    width, height = resolution[0], resolution[1]
+
+    # Render a blank theme-background frame (no ayah content).
+    from PIL import Image
+    bg_color = theme.get("background_color", "#000000")
+    img = Image.new("RGB", (width, height), bg_color)
+    first_path = os.path.join(frame_dir, "frame_000000.jpg")
+    img.save(first_path, "JPEG", quality=frame_quality)
+
+    # Link/copy the first frame to fill the rest of the sequence.
+    for i in range(1, total_frames):
+        dst = os.path.join(frame_dir, f"frame_{i:06d}.jpg")
+        try:
+            os.symlink(os.path.abspath(first_path), dst)
+        except OSError:
+            try:
+                os.link(first_path, dst)
+            except OSError:
+                shutil.copy2(first_path, dst)
+    return total_frames

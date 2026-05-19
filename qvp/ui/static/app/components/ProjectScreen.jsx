@@ -1,0 +1,215 @@
+// New project config — wired to /api/upload and /api/pipeline/start
+const { useState: useProjState, useEffect: useProjEffect } = React;
+
+function ProjectScreen({ setScreen }) {
+  const [file, setFile] = useProjState(null);   // { name, size, path }
+  const [uploading, setUploading] = useProjState(false);
+  const [prayerType, setPrayerType] = useProjState('taraweeh');
+  const [rakat, setRakat] = useProjState(20);
+  const [perVideo, setPerVideo] = useProjState(2);
+  const [theme, setTheme] = useProjState('midnight-navy');
+  const [effects, setEffects] = useProjState('recommended');
+  const [themes, setThemes] = useProjState([]);
+  const [startError, setStartError] = useProjState(null);
+  const [starting, setStarting] = useProjState(false);
+
+  useProjEffect(() => {
+    // Only two options: 2 per video or all-in-one.
+    // Reset to 2 unless rakat is 1 (then all-in-one is the only option).
+    if (perVideo !== 2 && perVideo !== rakat) {
+      setPerVideo(rakat >= 2 ? 2 : rakat);
+    }
+  }, [rakat]);
+
+  useProjEffect(() => {
+    fetch('/api/themes').then(r => r.json()).then(list => {
+      if (Array.isArray(list) && list.length) {
+        setThemes(list.map(t => ({
+          id: t._filename || t.name?.toLowerCase().replace(/\s+/g, '-'),
+          name: t.name || t._filename,
+          bg: (t.colors?.background_gradient && `linear-gradient(135deg, ${t.colors.background_gradient.join(', ')})`)
+              || t.colors?.background || '#0d1f3c',
+          fg: t.colors?.accent || t.colors?.text || '#e8d5a3',
+        })));
+      } else {
+        setThemes(_FALLBACK_THEMES);
+      }
+    }).catch(() => setThemes(_FALLBACK_THEMES));
+  }, []);
+
+  const onPickFile = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setUploading(true);
+    setStartError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', f);
+      const r = await fetch('/api/upload', { method: 'POST', body: fd });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.message || 'Upload failed');
+      setFile({ name: j.name, size: j.size, path: j.path });
+    } catch (err) {
+      setStartError(String(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const startProcessing = async () => {
+    if (!file?.path) { setStartError('Please choose an audio file.'); return; }
+    setStarting(true);
+    setStartError(null);
+    try {
+      const r = await fetch('/api/pipeline/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input_audio: file.path,
+          prayer_type: prayerType,
+          rakat_count: rakat,
+          rakat_per_video: perVideo,
+          theme,
+          effects,
+        }),
+      });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.message || `HTTP ${r.status}`);
+      setScreen('process');
+    } catch (err) {
+      setStartError(String(err));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  return (
+    <div className="page">
+      <div className="page__kicker">New project</div>
+      <h1 className="page__title">Configure your recording.</h1>
+      <p className="page__subtitle">Six fields. Sensible defaults for everything else.</p>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card__title" style={{ marginBottom: 12 }}>Audio</div>
+        <label className={'drop-zone ' + (file ? 'drop-zone--filled' : '')} style={{ cursor: 'pointer', display: 'block' }}>
+          <input type="file" accept=".m4a,.mp3,.wav,.flac,.ogg,.aac,.opus,.webm" style={{ display: 'none' }} onChange={onPickFile} />
+          {file ? (
+            <div className="row">
+              <div style={{ fontSize: 24 }}>♪</div>
+              <div className="grow">
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{file.name}</div>
+                <div className="mono muted" style={{ fontSize: 12 }}>{formatSize(file.size)} · {file.path}</div>
+              </div>
+              <button className="btn btn--sm" onClick={(e) => { e.preventDefault(); setFile(null); }}>Change</button>
+            </div>
+          ) : (
+            <>
+              <div className="drop-zone__icon">{uploading ? '…' : '↑'}</div>
+              <div className="drop-zone__main">{uploading ? 'Uploading…' : 'Click to browse an audio file'}</div>
+              <div className="drop-zone__sub">m4a, mp3, wav, flac, ogg, aac, opus, webm</div>
+            </>
+          )}
+        </label>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card__title" style={{ marginBottom: 14 }}>Prayer</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: 12 }}>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="field__label">Type</label>
+            <select className="select" value={prayerType} onChange={e => setPrayerType(e.target.value)}>
+              <option value="taraweeh">Taraweeh</option>
+              <option value="qiyam">Qiyam</option>
+              <option value="tahajjud">Tahajjud</option>
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="field__label">Rakat count</label>
+            <div className="stepper">
+              <button type="button" className="stepper__btn" onClick={() => setRakat(Math.max(1, rakat - 1))}>−</button>
+              <input className="stepper__input" type="text" inputMode="numeric" value={rakat} onChange={e => {
+                const v = parseInt(e.target.value.replace(/\D/g, ''), 10);
+                if (!isNaN(v) && v > 0 && v <= 60) setRakat(v);
+                else if (e.target.value === '') setRakat(0);
+              }} onBlur={() => { if (!rakat) setRakat(1); }} />
+              <button type="button" className="stepper__btn" onClick={() => setRakat(Math.min(60, rakat + 1))}>+</button>
+            </div>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label className="field__label">Rakat per video</label>
+            <select className="select" value={perVideo} onChange={e => setPerVideo(+e.target.value)}>
+              <option value={2}>2 ({Math.ceil(rakat / 2)} video{Math.ceil(rakat / 2) > 1 ? 's' : ''})</option>
+              <option value={rakat}>All in one ({rakat} rakat)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card__title" style={{ marginBottom: 12 }}>Audio effects</div>
+        <div className="radio-group">
+          <div className={'radio-card ' + (effects === 'recommended' ? 'radio-card--active' : '')} onClick={() => setEffects('recommended')}>
+            <div className="radio-card__dot" />
+            <div>
+              <div className="radio-card__title">Recommended defaults</div>
+              <div className="radio-card__sub">Noise reduction · EQ · compression · reverb · loudness normalization (-16 LUFS)</div>
+            </div>
+          </div>
+          <div className={'radio-card ' + (effects === 'none' ? 'radio-card--active' : '')} onClick={() => setEffects('none')}>
+            <div className="radio-card__dot" />
+            <div>
+              <div className="radio-card__title">None (passthrough)</div>
+              <div className="radio-card__sub">Use raw audio — useful if already mastered</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 24 }}>
+        <div className="card__title" style={{ marginBottom: 12 }}>Theme</div>
+        <div className="theme-grid">
+          {(themes.length ? themes : _FALLBACK_THEMES).map(t => (
+            <div key={t.id}
+              className={'theme-swatch ' + (theme === t.id ? 'theme-swatch--active' : '')}
+              onClick={() => setTheme(t.id)}>
+              <div className="theme-swatch__preview" style={{ background: t.bg, color: t.fg }}>بِسْمِ</div>
+              <div className="theme-swatch__name">{t.name}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {startError && (
+        <div className="banner banner--info" style={{ borderColor: 'var(--red)', color: 'var(--red)', marginBottom: 16 }}>
+          {startError}
+        </div>
+      )}
+
+      <div className="row">
+        <button className="btn" onClick={() => setScreen('setup')}>← Back</button>
+        <div className="grow" />
+        <span className="muted" style={{ fontSize: 13, marginRight: 10 }}>Est. processing: ~12 min on GPU</span>
+        <button className="btn btn--primary btn--lg" disabled={!file || starting} onClick={startProcessing}>
+          {starting ? 'Starting…' : 'Start processing →'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function formatSize(bytes) {
+  if (!bytes) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let n = bytes, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n >= 10 ? 0 : 1)} ${units[i]}`;
+}
+
+const _FALLBACK_THEMES = [
+  { id: 'midnight-navy',  name: 'Midnight Navy',  bg: 'linear-gradient(135deg, #0d1f3c, #1a3566)', fg: '#e8d5a3' },
+  { id: 'emerald-garden', name: 'Emerald Garden', bg: 'linear-gradient(135deg, #0a3d2e, #1a5d48)', fg: '#f0e6c8' },
+  { id: 'deep-space',     name: 'Deep Space',     bg: 'linear-gradient(135deg, #0a0818, #232050)', fg: '#d4c8f0' },
+  { id: 'desert-gold',    name: 'Desert Gold',    bg: 'linear-gradient(135deg, #3a2a10, #6b5028)', fg: '#f5e6b8' },
+];
+
+window.ProjectScreen = ProjectScreen;
