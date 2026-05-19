@@ -15,6 +15,7 @@ function SetupScreen({ setScreen, tweaks }) {
     { id: 'gpu',    name: 'Detect NVIDIA GPU',              size: null },
     { id: 'torch',  name: 'Install PyTorch (CUDA 12.4)',    size: '780 MB' },
     { id: 'deps',   name: 'Install Python dependencies',    size: '250 MB' },
+    { id: 'fonts',  name: 'Download Arabic & English fonts', size: '1.7 MB' },
     { id: 'model',  name: 'Download Tarteel Quran model',   size: '290 MB' },
     { id: 'ffmpeg', name: 'Verify FFmpeg with NVENC',       size: null },
     { id: 'quran',  name: 'Check Quran text database',      size: '14 MB' },
@@ -182,10 +183,11 @@ Hint: install the NVIDIA driver, or verify your GPU is recognized.`}</div>
           <div className="checklist">
             {steps.map((s, i) => {
               const done =
-                (s.id === 'gpu'    && status?.gpu_ok)     ||
-                (s.id === 'torch'  && status?.torch_cuda) ||
-                (s.id === 'deps'   && status?.deps_ready) ||
-                (s.id === 'ffmpeg' && status?.ffmpeg)     ||
+                (s.id === 'gpu'    && status?.gpu_ok)      ||
+                (s.id === 'torch'  && status?.torch_cuda)  ||
+                (s.id === 'deps'   && status?.deps_ready)  ||
+                (s.id === 'fonts'  && status?.fonts_ready)  ||
+                (s.id === 'ffmpeg' && status?.ffmpeg)      ||
                 (s.id === 'model'  && status?.model_ready) ||
                 (s.id === 'quran'  && status?.quran_ready);
               return (

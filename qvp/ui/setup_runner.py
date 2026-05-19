@@ -61,6 +61,7 @@ _STEPS = [
     {"id": "gpu",      "name": "Detect NVIDIA GPU",              "size": None},
     {"id": "torch",    "name": "Install PyTorch (CUDA 12.4)",    "size": "780 MB"},
     {"id": "deps",     "name": "Install Python dependencies",    "size": "250 MB"},
+    {"id": "fonts",    "name": "Download Arabic & English fonts", "size": "1.7 MB"},
     {"id": "model",    "name": "Download Tarteel Quran model",   "size": "290 MB"},
     {"id": "ffmpeg",   "name": "Verify FFmpeg with NVENC",       "size": None},
     {"id": "quran",    "name": "Check Quran text database",      "size": "14 MB"},
@@ -135,6 +136,7 @@ def status() -> dict:
     ffmpeg = shutil.which("ffmpeg") is not None
     model_ready = _model_present()
     quran_ok = _quran_present()
+    fonts_ok = _fonts_present()
     deps_missing = _missing_runtime_imports()
     deps_ok = not deps_missing
 
@@ -146,11 +148,13 @@ def status() -> dict:
             "torch_cuda": torch_cuda,
             "deps_ready": deps_ok,
             "deps_missing": deps_missing,
+            "fonts_ready": fonts_ok,
             "ffmpeg": ffmpeg,
             "model_ready": model_ready,
             "quran_ready": quran_ok,
             "overall_ready": all([gpu and gpu["memory_mb"] >= _MIN_VRAM_MB,
-                                  torch_cuda, deps_ok, ffmpeg, model_ready, quran_ok]),
+                                  torch_cuda, deps_ok, fonts_ok, ffmpeg,
+                                  model_ready, quran_ok]),
             "whisper_model": _DEFAULT_MODEL_ID,
             "running": s.running,
             "done": s.done,
@@ -340,15 +344,35 @@ def _run() -> None:
             _log("info", "  All runtime modules already importable.")
         _step_done(2)
 
-        # Step 3: Model (Tarteel Large)
+        # Step 3: Fonts (Amiri Arabic + Inter English)
         _step_start(3)
+        if _fonts_present():
+            _log("info", "  All fonts already present.")
+        else:
+            if not _ensure_fonts():
+                _fail(
+                    "Font download failed.",
+                    hint=(
+                        "The Amiri (Arabic) and Inter (English) fonts are required "
+                        "for video rendering.\n\n"
+                        "Download manually:\n"
+                        "  cd fonts && bash download_fonts.sh\n"
+                        "Or download Amiri-Regular.ttf from "
+                        "https://github.com/google/fonts/tree/main/ofl/amiri"
+                    ),
+                )
+                return
+        _step_done(3)
+
+        # Step 4: Model (Tarteel Large)
+        _step_start(4)
         if not _ensure_model():
             _fail("Tarteel model download failed.")
             return
-        _step_done(3)
+        _step_done(4)
 
-        # Step 4: FFmpeg — auto-install via ffmpeg-downloader if not on PATH.
-        _step_start(4)
+        # Step 5: FFmpeg — auto-install via ffmpeg-downloader if not on PATH.
+        _step_start(5)
         ffmpeg_path = _ensure_ffmpeg()
         if not ffmpeg_path:
             _fail(
@@ -366,24 +390,24 @@ def _run() -> None:
             )
             return
         _log("info", f"  ffmpeg: {ffmpeg_path}")
-        _step_done(4)
+        _step_done(5)
 
-        # Step 5: Quran DB
-        _step_start(5)
+        # Step 6: Quran DB
+        _step_start(6)
         if not _quran_present():
             ok = _pip_install(["pyquran"])
             if not ok:
                 _fail("pyquran install failed.")
                 return
-        _step_done(5)
+        _step_done(6)
 
-        # Step 6: Verify
-        _step_start(6)
+        # Step 7: Verify
+        _step_start(7)
         if not _torch_cuda_available():
             _fail("Post-install verify: torch.cuda.is_available() is False.")
             return
         _log("ok", "  All checks passed.")
-        _step_done(6)
+        _step_done(7)
 
         with _state_lock:
             _state.done = True
@@ -566,6 +590,89 @@ def _ensure_ffmpeg() -> Optional[str]:
         return None
 
     return _promote_to_path()
+
+
+# ─── Font download ─────────────────────────────────────────────────────
+
+_FONT_URLS = {
+    "Amiri-Regular.ttf": "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf",
+    "Amiri-Bold.ttf":    "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Bold.ttf",
+}
+
+# Inter is a 2 MB zip; we only need Light + Regular. Download from the release
+# zip and extract the two files we need.
+_INTER_RELEASE_URL = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
+_INTER_NEEDED = ["Inter-Light.ttf", "Inter-Regular.ttf"]
+
+
+def _fonts_dir() -> Path:
+    """Return the fonts/ directory in the project root."""
+    return Path(__file__).resolve().parent.parent.parent / "fonts"
+
+
+def _fonts_present() -> bool:
+    """Return True if all required fonts are already present."""
+    fd = _fonts_dir()
+    required = ["Amiri-Regular.ttf", "Amiri-Bold.ttf", "Inter-Light.ttf"]
+    return all((fd / name).is_file() for name in required)
+
+
+def _ensure_fonts() -> bool:
+    """Download missing fonts. Returns True on success."""
+    import urllib.request
+    import zipfile
+    import tempfile
+
+    fd = _fonts_dir()
+    fd.mkdir(exist_ok=True)
+
+    # Download Amiri fonts directly
+    for filename, url in _FONT_URLS.items():
+        dest = fd / filename
+        if dest.is_file() and dest.stat().st_size > 1000:
+            _log("info", f"  {filename} — already present")
+            continue
+        _log("info", f"  Downloading {filename}…")
+        try:
+            urllib.request.urlretrieve(url, str(dest))
+            _log("ok", f"  ✓ {filename} ({dest.stat().st_size:,} bytes)")
+        except Exception as e:
+            _log("err", f"  Failed to download {filename}: {e}")
+            return False
+
+    # Download Inter from release zip if needed
+    missing_inter = [n for n in _INTER_NEEDED if not (fd / n).is_file() or (fd / n).stat().st_size < 1000]
+    if not missing_inter:
+        _log("info", "  Inter fonts — already present")
+        return True
+
+    _log("info", "  Downloading Inter font release…")
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
+            tmp_path = tmp.name
+        urllib.request.urlretrieve(_INTER_RELEASE_URL, tmp_path)
+
+        with zipfile.ZipFile(tmp_path) as zf:
+            for name in missing_inter:
+                # Find the file inside the zip (it's in extras/ttf/)
+                matches = [e for e in zf.namelist() if e.endswith(f"/{name}") or e == name]
+                if matches:
+                    data = zf.read(matches[0])
+                    (fd / name).write_bytes(data)
+                    _log("ok", f"  ✓ {name} ({len(data):,} bytes)")
+                else:
+                    _log("err", f"  {name} not found in Inter zip")
+                    return False
+    except Exception as e:
+        _log("err", f"  Failed to download Inter fonts: {e}")
+        return False
+    finally:
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+
+    return True
 
 
 _DEFAULT_MODEL_ID = "tarteel-ai/whisper-base-ar-quran"

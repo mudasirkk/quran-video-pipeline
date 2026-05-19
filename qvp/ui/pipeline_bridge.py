@@ -254,7 +254,34 @@ def submit_checkpoint(payload: dict) -> bool:
 
 # ─── Pipeline thread internals ─────────────────────────────────────────
 
+def _promote_ffmpeg_to_path() -> None:
+    """Ensure ffmpeg/ffprobe are discoverable by pydub and subprocess."""
+    import shutil
+
+    # Already available? Nothing to do.
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        return
+
+    # Find ffmpeg via our WinGet / ffmpeg-downloader search.
+    try:
+        from qvp.compose.ffmpeg_runner import check_ffmpeg
+        ffmpeg_path = check_ffmpeg()
+    except Exception as exc:
+        print(f"  [setup] WARNING: could not locate ffmpeg: {exc}")
+        return
+
+    bin_dir = str(Path(ffmpeg_path).parent)
+    cur = os.environ.get("PATH", "")
+    if bin_dir not in cur.split(os.pathsep):
+        os.environ["PATH"] = bin_dir + os.pathsep + cur
+        print(f"  [setup] Added ffmpeg to PATH: {bin_dir}")
+
 def _run(config: dict) -> None:
+    # Ensure ffmpeg is on PATH before any pipeline code runs.
+    # pydub, soundfile, and other libs shell out to ffmpeg/ffprobe
+    # and only check PATH — they don't know about WinGet install dirs.
+    _promote_ffmpeg_to_path()
+
     tap = _StdoutTap(_on_log_line)
     tap.install()
     try:

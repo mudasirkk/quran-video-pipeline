@@ -57,9 +57,52 @@ def _bootstrap() -> None:
     importlib.invalidate_caches()
 
 
+def _ensure_ffmpeg_on_path() -> None:
+    """Add ffmpeg's directory to PATH before any library imports pydub.
+
+    pydub discovers ``ffprobe`` via ``shutil.which`` at **import time**.
+    If ffmpeg was installed via WinGet, its ``bin/`` directory isn't on
+    PATH by default — so pydub's cached lookup returns ``None`` and every
+    ``AudioSegment.from_file()`` later fails with ``FileNotFoundError``.
+
+    Running this before the webapp (and thus before pydub) is imported
+    ensures the PATH is correct from the start.
+    """
+    import os
+    import shutil
+    if shutil.which("ffprobe"):
+        return  # already on PATH — nothing to do
+
+    # Search WinGet package dirs (most common Windows install method)
+    if os.name == "nt":
+        winget_pkgs = os.path.join(
+            os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages",
+        )
+        if os.path.isdir(winget_pkgs):
+            for root, _dirs, files in os.walk(winget_pkgs):
+                if "ffprobe.exe" in files:
+                    os.environ["PATH"] = root + os.pathsep + os.environ.get("PATH", "")
+                    print(f"[qvp] Added ffmpeg to PATH: {root}")
+                    return
+
+    # Search ffmpeg-downloader cache
+    try:
+        import ffmpeg_downloader as ffdl  # type: ignore
+        p = getattr(ffdl, "ffmpeg_path", None)
+        if p:
+            bin_dir = str(os.path.dirname(str(p)))
+            if bin_dir and os.path.isdir(bin_dir):
+                os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+                print(f"[qvp] Added ffmpeg to PATH: {bin_dir}")
+    except Exception:
+        pass
+
+
 def main() -> None:
     _bootstrap()
-    # Import only after bootstrap — webapp pulls in flask + yaml at module load.
+    _ensure_ffmpeg_on_path()
+    # Import only after bootstrap + PATH fix — webapp pulls in flask + yaml
+    # at module load, and transitive deps (pydub) cache ffprobe at import time.
     from qvp.ui.webapp import run
     run()
 

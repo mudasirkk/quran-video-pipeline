@@ -18,6 +18,11 @@ import os
 import sys
 import time
 
+# Ensure repo root is on sys.path so `qvp.*` imports work when run as a subprocess.
+_repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _repo_root not in sys.path:
+    sys.path.insert(0, _repo_root)
+
 # Force UTF-8 output
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
