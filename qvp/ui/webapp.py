@@ -226,12 +226,39 @@ def create_app() -> Flask:
         name = _save_custom_theme(data)
         return jsonify({"status": "saved", "name": name})
 
+    # ── Folder browsing ────────────────────────────────────────────
+    @app.route("/api/default-output-dir")
+    def default_output_dir():
+        docs = Path.home() / "Documents"
+        default = docs / "QVP Output" if docs.is_dir() else Path("output")
+        return jsonify({"path": str(default.resolve())})
+
+    @app.route("/api/browse-folder", methods=["POST"])
+    def browse_folder():
+        def _pick():
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            folder = filedialog.askdirectory(title="Choose output folder")
+            root.destroy()
+            return folder
+
+        try:
+            folder = _pick()
+            if folder:
+                return jsonify({"path": folder})
+            return jsonify({"path": ""})
+        except Exception:
+            return jsonify({"path": "", "error": "Folder picker unavailable"})
+
     # ── Output ───────────────────────────────────────────────────────
     @app.route("/api/output/videos")
     def output_videos():
-        out_dir = Path("output")
-        # Prefer the configured output dir if pipeline has run
         state = pipeline_bridge.get_state()
+        cfg = state.get("config") or {}
+        out_dir = Path(cfg.get("output", {}).get("directory", "output"))
         videos = []
         if out_dir.is_dir():
             for p in sorted(out_dir.glob("*.mp4")):
@@ -292,15 +319,30 @@ def _build_config_from_ui(payload: dict) -> dict:
     cfg["whisper"]["device"] = "auto"
     cfg["whisper"]["compute_type"] = "int8"
 
+    # Output directory
+    if payload.get("output_dir"):
+        cfg.setdefault("output", {})["directory"] = payload["output_dir"]
+
     # Theme
     cfg.setdefault("visuals", {})
     if payload.get("theme"):
         cfg["visuals"]["theme"] = payload["theme"]
 
-    # Effects mode
+    # Effects mode: "recommended" = noise reduction + loudness normalization only
     effects = payload.get("effects", "recommended")
     if effects == "none":
         cfg.setdefault("audio_effects", {})["universal"] = {"enabled": False}
+    else:
+        cfg.setdefault("audio_effects", {})["universal"] = {
+            "enabled": True,
+            "noise_reduction": {"enabled": True},
+            "highpass_filter": {"enabled": False},
+            "compressor": {"enabled": False},
+            "eq": {"enabled": False},
+            "reverb": {"enabled": False},
+            "limiter": {"enabled": False},
+            "loudness": {"enabled": True, "target_lufs": -16.0},
+        }
 
     # Review mode: skip all review checkpoints.  The user already picked
     # the theme on the Project screen and the pipeline should run

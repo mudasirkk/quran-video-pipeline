@@ -58,9 +58,9 @@ def _validate_config(config, path="config.yaml"):
     if not isinstance(visuals, dict):
         print(f"WARNING: 'visuals' in {path} should be a mapping, got {type(visuals).__name__}")
 
-    render_mode = visuals.get("render_mode", "disk") if isinstance(visuals, dict) else "disk"
+    render_mode = visuals.get("render_mode", "pipe") if isinstance(visuals, dict) else "pipe"
     if render_mode not in ("disk", "pipe"):
-        print(f"WARNING: visuals.render_mode '{render_mode}' not recognized. Using 'disk'.")
+        print(f"WARNING: visuals.render_mode '{render_mode}' not recognized. Using 'pipe'.")
 
     review = config.get("review", {})
     if isinstance(review, dict):
@@ -360,7 +360,7 @@ def run_pipeline(config, start_stage=1):
             rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
         _assign_rakat_to_ayahs(clean_timeline.get("ayahs", []), rakat_boundaries)
 
-    # ── Checkpoint 3: Theme Selection ───────────────────────
+    # ── Theme Selection ───────────────────────────────────
     if start_stage <= 4:
         print("\n" + "=" * 60)
         print("  Theme Selection & Customization")
@@ -368,20 +368,13 @@ def run_pipeline(config, start_stage=1):
         if clean_timeline is None:
             clean_timeline = _load_checkpoint(config, "clean_timeline.json")
 
-        from qvp.ui.auto_review import get_review_config
-        review_mode, _ = get_review_config(config)
-
-        if review_mode == "skip":
-            print("  [SKIP] Theme selection skipped — using config theme")
-            from qvp.visuals.frame_renderer import load_theme, find_theme
-            theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
-            theme = load_theme(find_theme(theme_name))
-        else:
-            from qvp.ui.pipeline_bridge import run_checkpoint
-            theme = run_checkpoint("theme", config, clean_timeline)
+        from qvp.visuals.frame_renderer import load_theme, find_theme
+        theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
+        theme = load_theme(find_theme(theme_name))
+        print(f"  Using theme: {theme_name}")
 
     # ── Stage 4+5: Render & Compose ─────────────────────────
-    render_mode = config.get("visuals", {}).get("render_mode", "disk")
+    render_mode = config.get("visuals", {}).get("render_mode", "pipe")
 
     if start_stage <= 4 and render_mode == "pipe":
         # Pipe mode: render frames directly into FFmpeg (no disk I/O)
@@ -575,20 +568,13 @@ def run_pipeline_v2(config, start_stage=1):
         if rakat_boundaries is None:
             rakat_boundaries = _load_checkpoint(config, "rakat_boundaries.json")
 
-        from qvp.ui.auto_review import get_review_config
-        review_mode, _ = get_review_config(config)
-
-        if review_mode == "skip":
-            print("  [SKIP] Theme selection skipped — using config theme")
-            from qvp.visuals.frame_renderer import load_theme, find_theme
-            theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
-            theme = load_theme(find_theme(theme_name))
-        else:
-            from qvp.ui.pipeline_bridge import run_checkpoint
-            theme = run_checkpoint("theme", config, clean_timeline)
+        from qvp.visuals.frame_renderer import load_theme, find_theme
+        theme_name = config.get("visuals", {}).get("theme", "midnight-navy")
+        theme = load_theme(find_theme(theme_name))
+        print(f"  Using theme: {theme_name}")
 
     # ── Stage 4+5: Render & Compose ────────────────────────────
-    render_mode = config.get("visuals", {}).get("render_mode", "disk")
+    render_mode = config.get("visuals", {}).get("render_mode", "pipe")
 
     if start_stage <= 4 and render_mode == "pipe":
         print("\n" + "=" * 60)

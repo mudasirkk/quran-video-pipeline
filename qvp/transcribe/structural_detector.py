@@ -144,6 +144,7 @@ class RakatWindow:
     recitation_start_s: float   # start of post-Fatiha surah recitation
     recitation_end_s: float     # end of recitation (before ruku)
     recitation_words: list[dict] = field(default_factory=list)
+    fatiha_words: list[dict] = field(default_factory=list)
     all_words: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -156,6 +157,7 @@ class RakatWindow:
             "recitation_start_s": round(self.recitation_start_s, 3),
             "recitation_end_s": round(self.recitation_end_s, 3),
             "recitation_words": self.recitation_words,
+            "fatiha_words": self.fatiha_words,
             "all_words": self.all_words,
         }
 
@@ -740,6 +742,11 @@ def _build_rakat_windows(
             if rakat_start <= _word_start(w) <= rakat_end
         ]
 
+        fatiha_words = [
+            w for w in timed_words
+            if f_start <= _word_start(w) <= f_end
+        ]
+
         window = RakatWindow(
             rakat=rakat_num,
             start_s=rakat_start,
@@ -749,6 +756,7 @@ def _build_rakat_windows(
             recitation_start_s=recitation_start,
             recitation_end_s=recitation_end,
             recitation_words=recitation_words,
+            fatiha_words=fatiha_words,
             all_words=all_rakat_words,
         )
         windows.append(window)

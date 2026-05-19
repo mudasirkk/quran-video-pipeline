@@ -6,20 +6,19 @@ function ProjectScreen({ setScreen }) {
   const [uploading, setUploading] = useProjState(false);
   const [prayerType, setPrayerType] = useProjState('taraweeh');
   const [rakat, setRakat] = useProjState(20);
-  const [perVideo, setPerVideo] = useProjState(2);
   const [theme, setTheme] = useProjState('midnight-navy');
   const [effects, setEffects] = useProjState('recommended');
   const [themes, setThemes] = useProjState([]);
+  const [outputDir, setOutputDir] = useProjState('');
   const [startError, setStartError] = useProjState(null);
   const [starting, setStarting] = useProjState(false);
 
+  // Fetch default output directory on mount
   useProjEffect(() => {
-    // Only two options: 2 per video or all-in-one.
-    // Reset to 2 unless rakat is 1 (then all-in-one is the only option).
-    if (perVideo !== 2 && perVideo !== rakat) {
-      setPerVideo(rakat >= 2 ? 2 : rakat);
-    }
-  }, [rakat]);
+    fetch('/api/default-output-dir').then(r => r.json()).then(j => {
+      if (j.path) setOutputDir(j.path);
+    }).catch(() => {});
+  }, []);
 
   useProjEffect(() => {
     fetch('/api/themes').then(r => r.json()).then(list => {
@@ -56,8 +55,17 @@ function ProjectScreen({ setScreen }) {
     }
   };
 
+  const browseOutputDir = async () => {
+    try {
+      const r = await fetch('/api/browse-folder', { method: 'POST' });
+      const j = await r.json();
+      if (j.path) setOutputDir(j.path);
+    } catch (err) {}
+  };
+
   const startProcessing = async () => {
     if (!file?.path) { setStartError('Please choose an audio file.'); return; }
+    if (!outputDir.trim()) { setStartError('Please choose an output folder.'); return; }
     setStarting(true);
     setStartError(null);
     try {
@@ -68,7 +76,8 @@ function ProjectScreen({ setScreen }) {
           input_audio: file.path,
           prayer_type: prayerType,
           rakat_count: rakat,
-          rakat_per_video: perVideo,
+          rakat_per_video: rakat,
+          output_dir: outputDir,
           theme,
           effects,
         }),
@@ -87,7 +96,7 @@ function ProjectScreen({ setScreen }) {
     <div className="page">
       <div className="page__kicker">New project</div>
       <h1 className="page__title">Configure your recording.</h1>
-      <p className="page__subtitle">Six fields. Sensible defaults for everything else.</p>
+      <p className="page__subtitle">Configure your recording settings below.</p>
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card__title" style={{ marginBottom: 12 }}>Audio</div>
@@ -114,7 +123,7 @@ function ProjectScreen({ setScreen }) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card__title" style={{ marginBottom: 14 }}>Prayer</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 12 }}>
           <div className="field" style={{ marginBottom: 0 }}>
             <label className="field__label">Type</label>
             <select className="select" value={prayerType} onChange={e => setPrayerType(e.target.value)}>
@@ -135,13 +144,6 @@ function ProjectScreen({ setScreen }) {
               <button type="button" className="stepper__btn" onClick={() => setRakat(Math.min(60, rakat + 1))}>+</button>
             </div>
           </div>
-          <div className="field" style={{ marginBottom: 0 }}>
-            <label className="field__label">Rakat per video</label>
-            <select className="select" value={perVideo} onChange={e => setPerVideo(+e.target.value)}>
-              <option value={2}>2 ({Math.ceil(rakat / 2)} video{Math.ceil(rakat / 2) > 1 ? 's' : ''})</option>
-              <option value={rakat}>All in one ({rakat} rakat)</option>
-            </select>
-          </div>
         </div>
       </div>
 
@@ -151,8 +153,8 @@ function ProjectScreen({ setScreen }) {
           <div className={'radio-card ' + (effects === 'recommended' ? 'radio-card--active' : '')} onClick={() => setEffects('recommended')}>
             <div className="radio-card__dot" />
             <div>
-              <div className="radio-card__title">Recommended defaults</div>
-              <div className="radio-card__sub">Noise reduction · EQ · compression · reverb · loudness normalization (-16 LUFS)</div>
+              <div className="radio-card__title">Clean up audio</div>
+              <div className="radio-card__sub">Noise reduction · volume normalization (-16 LUFS)</div>
             </div>
           </div>
           <div className={'radio-card ' + (effects === 'none' ? 'radio-card--active' : '')} onClick={() => setEffects('none')}>
@@ -162,6 +164,15 @@ function ProjectScreen({ setScreen }) {
               <div className="radio-card__sub">Use raw audio — useful if already mastered</div>
             </div>
           </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="card__title" style={{ marginBottom: 12 }}>Output folder</div>
+        <div className="row" style={{ gap: 8 }}>
+          <input className="input" type="text" value={outputDir} onChange={e => setOutputDir(e.target.value)}
+            placeholder="Choose where to save output videos" style={{ flex: 1 }} />
+          <button className="btn" type="button" onClick={browseOutputDir}>Browse</button>
         </div>
       </div>
 

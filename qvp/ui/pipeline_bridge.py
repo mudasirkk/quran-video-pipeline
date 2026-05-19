@@ -137,9 +137,13 @@ _state = PipelineState()
 _state_lock = threading.Lock()
 _bus = _EventBus()
 _thread: Optional[threading.Thread] = None
+_last_config: dict = {}
 
 
 # ─── Public API (called by webapp.py) ──────────────────────────────────
+
+def get_config() -> dict:
+    return _last_config
 
 def get_state() -> dict:
     with _state_lock:
@@ -154,6 +158,7 @@ def get_state() -> dict:
             "ended_at": _state.ended_at,
             "checkpoint_type": cp.type if cp else None,
             "total_stages": UI_STAGE_COUNT,
+            "config": _last_config,
         }
 
 
@@ -187,7 +192,8 @@ def reset() -> tuple[bool, str]:
 
 def start(config: dict) -> tuple[bool, str]:
     """Start the pipeline in a background thread.  Returns (ok, message)."""
-    global _thread
+    global _thread, _last_config
+    _last_config = config
     with _state_lock:
         # Auto-recover from stale state: if running=True but the thread
         # is dead (e.g. server was killed mid-pipeline), clear the flag.
