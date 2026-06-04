@@ -4,74 +4,98 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Quran Video Pipeline (QVP) converts raw Taraweeh/Qiyam prayer audio recordings into polished videos with word-by-word highlighted Quran text. 100% local processing, no cloud APIs.
+Quran Video Pipeline (QVP) turns a raw prayer recording (Taraweeh, Qiyam, or
+regular salah) into a **true-alpha overlay video** containing **only the
+recited portions** — ayah-by-ayah follow-along text on a transparent
+background, ready to drop over real footage. Non-recitation (ruku, sujood,
+takbeer, tashahhud, quiet rakahs, silence) is removed automatically. 100%
+local, free by default.
+
+See `docs/prayer-overlay-redesign-plan.html` for the full design and roadmap.
 
 ## Commands
 
 ```bash
 # Setup
-cp config.example.yaml config.yaml
 pip install -r requirements.txt
+# (first run downloads the Whisper model; fonts via fonts/download_fonts.sh)
 
-# Run pipeline
-python pipeline.py                        # Full pipeline
-python pipeline.py --stage 2              # Resume from stage N (1-5)
-python pipeline.py --theme-editor         # Theme editor only
-python pipeline.py --config other.yaml    # Custom config
+# Produce an overlay (the whole product)
+python -m qvp.overlay.cli prayer.m4a -o overlay.mov     # ProRes 4444 alpha
+python -m qvp.overlay.cli prayer.m4a --webm             # VP9 alpha
+python -m qvp.overlay.cli prayer.m4a --no-translation
+python -m qvp.overlay.cli --word-stream output/word_stream.json --no-encode  # re-run detection only
 
 # Tests
-pytest tests/                             # All tests
-pytest tests/test_silence.py -v           # Single file
-pytest tests/test_ayah_detector.py::test_detect_basic -v  # Single test
+pytest tests/                                  # all
+pytest tests/test_overlay_aligner.py -v        # the accuracy core
 ```
 
 ## Architecture
 
-The pipeline is 5 stages, orchestrated by `pipeline.py`. Each stage reads its predecessor's JSON checkpoint from the output directory, making the pipeline resumable from any stage via `--stage N`.
+One linear pipeline lives in `qvp/overlay/`:
 
 ```
-Stage 1   qvp/audio/silence.py        -> segments.json
-Stage 1.5 qvp/audio/effects_chain.py  -> processed audio file
-Stage 2   qvp/transcribe/whisper_runner.py (or whisperx_runner.py)
-          qvp/transcribe/rakat_detector.py -> classified_segments.json, rakat_boundaries.json
-          [Checkpoint 1: browser review of segment classifications]
-Stage 3a  qvp/transcribe/ayah_detector.py  -> ayah_boundaries.json
-Stage 3b  qvp/transcribe/word_aligner.py   -> DTW word alignment
-Stage 3c  qvp/transcribe/mistake_tracker.py -> clean_timeline.json
-          [Checkpoint 2: browser review of ayah boundaries]
-Stage 4   qvp/visuals/frame_renderer.py -> frame_dirs/ (30fps JPEG frames)
-          [Checkpoint 3: theme customization with live preview]
-Stage 5   qvp/compose/assembler.py     -> output/*.mp4 (one per rakat set)
+transcribe → align to Quran corpus → merge recitation runs → render RGBA → encode alpha montage
 ```
 
-**Key packages:**
-- `qvp/audio/` - Silence detection, audio effects chain (pedalboard, noisereduce, pyloudnorm)
-- `qvp/transcribe/` - Whisper transcription, rakat detection, ayah fuzzy matching (constraint-propagated against PyQuran's 6,236 verses), DTW word alignment, mistake-resilient visual tracking
-- `qvp/quran/` - Quran text API/cache, Arabic normalization, verse index, word-level database
-- `qvp/visuals/` - Frame rendering (Pillow), Arabic text shaping (arabic-reshaper + python-bidi), word highlight glow sweep, transitions. 8 built-in theme YAMLs in `qvp/visuals/themes/`
-- `qvp/compose/` - FFmpeg video encoding (disk mode: frames-to-video, pipe mode: direct render-to-ffmpeg)
-- `qvp/ui/` - Flask server for 3 browser-based review checkpoints + live theme editor (flask-socketio). Auto-review logic bypasses checkpoints when confidence exceeds threshold
-- `installer/` - Windows installer (Inno Setup) and Tkinter GUI launcher with setup/project wizards
+| Step | Module | Output |
+|---|---|---|
+| Transcribe full audio (Whisper) | `qvp/transcribe/full_transcriber.py` (subprocess worker + `model_loader.py`) | `word_stream.json` |
+| **Locate recitation** (accuracy core) | `qvp/overlay/aligner.py` + `corpus.py` + `dhikr.py` | `AyahSpan`s |
+| Merge spans → runs, derive rakats, cut audio | `qvp/overlay/montage.py` | `RecitationRun`s, `cuts.json` |
+| Render transparent frames | `qvp/overlay/render.py` | RGBA frames (piped) |
+| Encode alpha video | `qvp/overlay/encode.py` | `overlay.mov` / `.webm` |
+| Orchestrate + CLI | `qvp/overlay/pipeline.py`, `cli.py` | `spans.json`, `runs.json`, `cuts.json`, overlay |
 
-**Data flow pattern:** Each stage produces JSON checkpoint files saved to the output directory. Cross-stage data is passed via Python objects when running sequentially, or loaded from checkpoints when resuming. All config is driven by `config.yaml` (see `config.example.yaml` for all options).
+**Data model** (`qvp/overlay/spans.py`): `Word` → `AyahSpan` → `RecitationRun`,
+all JSON-serializable; `build_edl` emits the `cuts.json` edit-decision list.
 
-**Two Whisper backends:** `faster-whisper` (default, per-segment transcription) and `whisperx` (optional, full-audio + wav2vec2 word alignment). Selected via `whisper.backend` in config.
+**The accuracy core** is the key idea. The whole Quran is flattened into one
+~77k-word sequence (`corpus.py`); the transcript is aligned to it with
+anchor-seeded, recursive Smith–Waterman local alignment (`aligner.py`). A
+reciter recites a *contiguous* slice, so this robustly identifies which ayahs
+were recited and where. Recursion handles multiple corpus regions per
+time-segment (e.g. Al-Fatiha + a surah in one rakat). Anything that doesn't
+align to contiguous Quran (`dhikr.py` labels takbeer/tasbeeh/tashahhud) is
+dropped — that *is* the skip-non-recitation behaviour.
 
-**Review modes:** `always` (browser checkpoint), `auto` (skip if confidence above threshold), `skip` (no review). Controlled by `review.mode` in config.
+**Supporting layers (reused):**
+- `qvp/transcribe/` — full-audio Whisper transcription. Runs in a subprocess
+  (`_transcribe_worker.py`) because CTranslate2's CUDA destructor can crash on
+  cleanup; the worker writes `word_stream.json` before the model is freed.
+- `qvp/quran/` — Quran text (`pyquran`), Arabic normalization
+  (`text_utils.normalize_arabic`, used pervasively for matching), English
+  translations and word DB (`api.py`, `word_db.py`).
 
-## Checkpoint System
-
-All stages save JSON checkpoints via `_save_checkpoint()` in `pipeline.py`. Checkpoints are also re-saved after browser review modifies data. This ensures `--stage N` resume always works. Key checkpoints: `segments.json`, `classified_segments.json`, `rakat_boundaries.json`, `clean_timeline.json`.
+**Output is a trimmed montage:** the overlay's length equals total recitation
+time; `cuts.json` lists the original-timeline in/out of each kept run so you
+can re-trim your own footage to match.
 
 ## Conventions
 
-- Dataclasses for structured data throughout (Segment, ClassifiedSegment, AlignedWord, WordEvent, etc.)
-- Arabic text normalization via `qvp/quran/text_utils.py::normalize_arabic` - used pervasively for fuzzy matching
-- Confidence scores on all detection results (segments, ayahs) drive auto-review decisions
-- Audio effects support universal defaults + per-reciter profile overrides in config
-- Lazy imports in `pipeline.py` to avoid loading heavy ML models until needed
+- Dataclasses for structured data (`Word`, `AyahSpan`, `RecitationRun`).
+- Arabic normalization via `qvp/quran/text_utils.py::normalize_arabic`.
+- Confidence scores on spans (matched/canonical words) drive review flagging.
+- Lazy imports for heavy deps (Whisper, pydub, ffmpeg) so the core imports cheap.
+- True alpha only — no themes/backgrounds. Frames are RGBA, transparent except text.
+
+## Tech stack
+
+faster-whisper (Tarteel models) · pyquran · Pillow (+ optional arabic-reshaper
+/ python-bidi) · ffmpeg (ProRes 4444 / VP9 alpha) · pydub. Free by default;
+runs locally on Mac/GPU/CPU or on a free Colab GPU. No cloud APIs required.
+
+## Status / roadmap
+
+Built: accuracy core, alpha render + encode, montage, CLI (Phases 0–2).
+Not yet wired: the single browser review screen (Phase 3), Colab notebook
+(Phase 4), opt-in word-by-word glow (Phase 5). The aligner is validated on
+synthetic streams; validation on real Taraweeh audio is the open milestone.
+See `orchestration/TODO.md`.
 
 ## Orchestration
-**Any task greater than 3 steps require a To-Do list added to `orchestration/TODO.md` and a plan that is approved by the user. Trivial tasks (3 steps or less) can be done automatically**
-- `orchestration/TODO.md` — Active to-do items (remove when completed)
-- `orchestration/LEARNING.md` — AI agent learnings from user feedback (keep concise, remove stale entries)
+**Any task greater than 3 steps requires a To-Do list in `orchestration/TODO.md`
+and a plan approved by the user. Trivial tasks (≤3 steps) can be done automatically.**
+- `orchestration/TODO.md` — active to-do items (remove when completed)
+- `orchestration/LEARNING.md` — AI agent learnings from user feedback (keep concise)

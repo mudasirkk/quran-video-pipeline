@@ -1,39 +1,24 @@
-# Quran Video Pipeline (QVP) — Dependencies
-# Total cost: $0 — everything is free and open-source
+# Quran Video Pipeline (QVP) — Transparent Ayah Overlay
+# Everything here is free and open-source.
 
 # === Speech Recognition (local, no API) ===
-faster-whisper>=1.0.0        # 4x faster Whisper inference via CTranslate2
-torch>=2.0                   # PyTorch backend (CPU or CUDA auto-detected)
-transformers                 # HuggingFace model loading
-# whisperx                   # Optional: full-audio transcription + wav2vec2 word alignment
-                             #   Install with: pip install whisperx
-                             #   Enable in config.yaml: whisper.backend: "whisperx"
+faster-whisper>=1.0.0        # Whisper inference via CTranslate2 (Tarteel models)
+transformers                 # HF model loading + tokenizer conversion to CT2
+huggingface-hub              # Download model files for CT2 conversion
+torch>=2.0                   # Required by transformers for CT2 conversion / CUDA check
 
-# === Quran Data & Text Matching ===
-pyquran                      # 6,236 Quran verses with full diacritics
-python-Levenshtein           # Fast fuzzy string matching
-rapidfuzz                    # C++ backed fuzzy matching (ayah detection, word alignment)
-dtw-python                   # Dynamic time warping for word alignment
-requests                     # One-time API fetch for Quran text
+# === Quran Data & Text ===
+pyquran                      # 6,236 verses — source of the alignment corpus
 
-# === Audio Processing & Effects ===
-pydub                        # Audio I/O, splitting, format conversion
-audioop-lts; python_version >= "3.13"  # audioop backport for Python 3.13+ (pydub dependency)
-ffmpeg-downloader            # Auto-download ffmpeg binary (required by pydub for mp3/m4a/mp4)
-pedalboard                   # Spotify's studio-quality audio effects
-noisereduce                  # Spectral gating noise removal
-pyloudnorm                   # EBU R128 loudness normalization
-soundfile                    # Audio file I/O (WAV, FLAC, etc.)
-numpy                        # Array operations
+# === Audio I/O ===
+pydub                        # Cut the recitation montage from the source audio
+audioop-lts; python_version >= "3.13"  # audioop backport (pydub dep on 3.13+)
+ffmpeg-downloader            # Fetch an ffmpeg binary (pydub + alpha encoding)
 
-# === Visual Frame Generation ===
-Pillow>=10.0                 # Image rendering
-arabic-reshaper              # Proper Arabic text shaping (ligatures)
-python-bidi                  # Bidirectional text support for RTL Arabic
-
-# === Review UI ===
-flask                        # Local web server for review checkpoints
-flask-socketio               # WebSocket for live theme preview
+# === Alpha Frame Rendering ===
+Pillow>=10.0                 # RGBA frame rendering
+arabic-reshaper              # Arabic glyph shaping (optional but recommended)
+python-bidi                  # RTL reordering for Arabic (optional but recommended)
 
 # === Config ===
 pyyaml                       # YAML config parsing

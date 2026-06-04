@@ -4,9 +4,8 @@ Quran Data: Word-Level Database
 Provides word-by-word access to canonical Quran text.  Each ayah's
 text is split into individual words preserving full diacritics.
 
-The word list is what the visual renderer uses — each word becomes a
-separate highlighted element on screen, and word_aligner maps Whisper
-timestamps onto these canonical words.
+Kept for translations and the planned opt-in word-by-word highlight; the
+default overlay pipeline matches at the ayah level (see qvp/overlay/).
 
 Usage::
 

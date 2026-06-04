@@ -46,9 +46,9 @@ def main():
     print(f"  Starting full-audio transcription...")
 
     # --- Load model -----------------------------------------------------------
-    from qvp.transcribe.whisper_runner import _load_model
+    from qvp.transcribe.model_loader import load_model
 
-    model = _load_model(config)
+    model = load_model(config)
 
     whisper_cfg = config.get("whisper", {})
     language = whisper_cfg.get("language", "ar")

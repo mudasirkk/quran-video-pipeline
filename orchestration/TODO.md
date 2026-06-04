@@ -1,8 +1,19 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
 Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
-Building on branch `claude/overlay-rebuild`. New code lives in `qvp/overlay/`
-so the legacy pipeline keeps working until the rebuild is proven.
+Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /
+multi-checkpoint pipeline has been removed; the codebase is now just the
+`qvp/overlay/` pipeline plus the reused transcription + Quran-data layers.
+
+## Cleanup — remove superseded legacy code  ✅ done
+- [x] Extract `model_loader.py` from `whisper_runner.py`; delete the rest
+- [x] Remove legacy detectors (structural/rakat/ayah/matcher), DTW aligner,
+      mistake tracker, whisperx runner, per-segment whisper runner
+- [x] Remove `qvp/visuals/` (themes), `qvp/compose/`, `qvp/ui/` (Flask
+      checkpoints + theme editor), `qvp/audio/` (unused effects chain)
+- [x] Remove legacy `pipeline.py`, `qvp/__main__.py`
+- [x] Remove stale docs + superseded plan; trim `requirements.txt` / config
+- [x] Remove tests for deleted modules
 
 ## Phase 0 — Alpha overlay spike (prove the output format)
 - [x] `qvp/overlay/render.py` — RGBA transparent frame renderer for one ayah

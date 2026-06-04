@@ -6,8 +6,9 @@ true-alpha overlay containing *only* the recited portions:
     transcribe → align to Quran corpus → keep recitation runs →
     render RGBA frames → encode alpha video (montage)
 
-New code lives here, isolated from the legacy ``qvp.transcribe`` /
-``qvp.visuals`` pipeline so both can coexist during the rebuild.
+This package is the whole pipeline.  It reuses two supporting layers:
+``qvp.transcribe`` (full-audio Whisper) and ``qvp.quran`` (corpus text +
+normalization).
 
 See ``docs/prayer-overlay-redesign-plan.html`` for the full design.
 """
