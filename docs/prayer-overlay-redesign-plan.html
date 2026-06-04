@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prayer Overlay — Redesign Plan &amp; Roadmap</title>
+<style>
+  :root{
+    --bg:#0b1018; --panel:#121a26; --panel2:#0f1722; --ink:#e7eef7; --muted:#9fb0c4;
+    --line:#22303f; --gold:#e8d5a3; --green:#3ddc84; --blue:#4a90d9; --red:#ff6b6b;
+    --amber:#f5b94a; --chip:#1b2736;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.6;font-size:16px}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 22px 120px}
+  header.hero{padding:56px 22px 40px;background:radial-gradient(1200px 400px at 50% -10%,#16263b 0%,#0b1018 70%);border-bottom:1px solid var(--line)}
+  .hero-inner{max-width:1040px;margin:0 auto}
+  .kicker{letter-spacing:.18em;text-transform:uppercase;color:var(--gold);font-size:12.5px;font-weight:700}
+  h1{font-size:38px;line-height:1.15;margin:.35em 0 .25em}
+  h1 .accent{color:var(--green)}
+  .sub{color:var(--muted);font-size:18px;max-width:760px}
+  .meta{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}
+  .pill{background:var(--chip);border:1px solid var(--line);color:var(--ink);padding:6px 12px;border-radius:999px;font-size:13px}
+  .pill b{color:var(--green)}
+  nav.toc{position:sticky;top:0;z-index:5;background:rgba(11,16,24,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 0}
+  nav.toc ul{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0 22px;max-width:1040px;margin:0 auto;font-size:13.5px}
+  nav.toc a{color:var(--muted);text-decoration:none}
+  nav.toc a:hover{color:var(--green)}
+  section{padding-top:42px}
+  h2{font-size:25px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .num{font-family:var(--mono);font-size:14px;color:var(--green);border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:2px 9px}
+  h3{font-size:18px;margin:26px 0 8px;color:#fff}
+  p{margin:10px 0}
+  .lead{color:var(--muted);font-size:16.5px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:16px 0}
+  .panel.soft{background:var(--panel2)}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:760px){.g2,.g3{grid-template-columns:1fr}}
+  ul.clean{margin:8px 0;padding-left:20px}
+  ul.clean li{margin:5px 0}
+  code{font-family:var(--mono);background:#0c141f;border:1px solid var(--line);padding:1px 6px;border-radius:6px;font-size:13.5px;color:var(--gold)}
+  pre{background:#0a1016;border:1px solid var(--line);border-radius:12px;padding:16px;overflow:auto;font-family:var(--mono);font-size:13px;line-height:1.55;color:#cfe0f0}
+  pre .c{color:#5d7088}
+  pre .k{color:#7fd1ff}
+  pre .s{color:#9ce6a8}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14.5px}
+  th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:#fff;font-weight:600}
+  td.good{color:var(--green)} td.warn{color:var(--amber)} td.bad{color:var(--red)}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:6px;padding:2px 8px;letter-spacing:.03em}
+  .tag.free{background:rgba(61,220,132,.14);color:var(--green);border:1px solid rgba(61,220,132,.35)}
+  .tag.paid{background:rgba(245,185,74,.14);color:var(--amber);border:1px solid rgba(245,185,74,.35)}
+  .tag.reuse{background:rgba(74,144,217,.14);color:var(--blue);border:1px solid rgba(74,144,217,.35)}
+  .tag.rebuild{background:rgba(255,107,107,.14);color:var(--red);border:1px solid rgba(255,107,107,.35)}
+  .flow{display:flex;flex-direction:column;gap:0}
+  .step{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px dashed var(--line)}
+  .step:last-child{border-bottom:0}
+  .step .dot{flex:0 0 34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);font-family:var(--mono);font-weight:700;color:var(--green)}
+  .step .body h4{margin:2px 0 4px;font-size:16px}
+  .step .body p{margin:2px 0;color:var(--muted);font-size:14.5px}
+  .callout{border-left:3px solid var(--green);background:var(--panel2);border-radius:0 12px 12px 0;padding:12px 16px;margin:14px 0}
+  .callout.warn{border-color:var(--amber)}
+  .callout.info{border-color:var(--blue)}
+  .callout .lbl{font-weight:700;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+  .callout.warn .lbl{color:var(--amber)} .callout.info .lbl{color:var(--blue)}
+  .rec{display:inline-block;background:rgba(61,220,132,.14);border:1px solid rgba(61,220,132,.35);color:var(--green);font-weight:700;font-size:12px;border-radius:6px;padding:2px 9px;margin-left:6px}
+  .phase{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:14px 0;background:var(--panel)}
+  .phase .head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;background:linear-gradient(90deg,#13202f,#0f1722);border-bottom:1px solid var(--line)}
+  .phase .head h3{margin:0;color:#fff}
+  .phase .head .when{font-family:var(--mono);font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .phase .inner{padding:6px 18px 16px}
+  .deliverable{font-size:13px;color:var(--muted);margin-top:8px}
+  .deliverable b{color:var(--green)}
+  .swatch-row{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  .greenfill{width:120px;height:68px;border-radius:10px;background:#00d35a;display:grid;place-items:center;color:#04361b;font-weight:800;font-size:13px;border:1px solid #00b34c}
+  .checker{width:120px;height:68px;border-radius:10px;border:1px solid var(--line);
+    background-image:linear-gradient(45deg,#1b2736 25%,transparent 25%),linear-gradient(-45deg,#1b2736 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1b2736 75%),linear-gradient(-45deg,transparent 75%,#1b2736 75%);
+    background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;display:grid;place-items:center;color:var(--gold);font-weight:800;font-size:18px;font-family:serif}
+  footer{margin-top:60px;padding-top:22px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+  .small{font-size:13.5px;color:var(--muted)}
+  .arrow{color:var(--muted)}
+  a.inline{color:var(--blue)}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="kicker">Quran Video Pipeline · Redesign</div>
+    <h1>Prayer &rarr; <span class="accent">Transparent Ayah Overlay</span></h1>
+    <p class="sub">A clean rebuild that turns one prayer recording into a true-alpha greenscreen overlay you drop over your real video — ayah-by-ayah follow-along, containing <b>only</b> the recited portions. Fewer steps, far more accurate, $0 by default.</p>
+    <div class="meta">
+      <span class="pill">Output: <b>True alpha</b> (ProRes 4444 / WebM)</span>
+      <span class="pill">Timeline: <b>Trimmed recitation montage</b></span>
+      <span class="pill">Cost: <b>$0 default</b>, paid optional</span>
+      <span class="pill">Steps: <b>1 command + 1 review</b></span>
+    </div>
+  </div>
+</header>
+
+<nav class="toc">
+  <ul>
+    <li><a href="#why">1 · Why rebuild</a></li>
+    <li><a href="#product">2 · Product</a></li>
+    <li><a href="#arch">3 · Architecture</a></li>
+    <li><a href="#accuracy">4 · Accuracy core</a></li>
+    <li><a href="#alpha">5 · Alpha render</a></li>
+    <li><a href="#montage">6 · Montage</a></li>
+    <li><a href="#stack">7 · Tech stack</a></li>
+    <li><a href="#compute">8 · Compute &amp; cost</a></li>
+    <li><a href="#ux">9 · UX</a></li>
+    <li><a href="#reuse">10 · Reuse vs rebuild</a></li>
+    <li><a href="#roadmap">11 · Roadmap</a></li>
+    <li><a href="#risks">12 · Risks</a></li>
+  </ul>
+</nav>
+
+<div class="wrap">
+
+<!-- 1 -->
+<section id="why">
+  <h2><span class="num">01</span> Why the current app needs a rebuild, not a patch</h2>
+  <p class="lead">The existing pipeline was built for a different product: full-screen, themed, opaque videos. Your actual goal — a transparent overlay of just the recitation — collides with almost every assumption it makes.</p>
+  <div class="grid g2">
+    <div class="panel">
+      <h3 style="margin-top:6px">What it does today</h3>
+      <ul class="clean">
+        <li>5 stages + <b>3 separate browser checkpoints</b> (segments, ayahs, theme)</li>
+        <li>Renders <b>opaque</b> full-frame videos with 8 color themes &amp; gradients</li>
+        <li>Two competing pipelines (<code>run_pipeline</code> v1 &amp; <code>run_pipeline_v2</code>) in one file</li>
+        <li>Word-by-word DTW alignment — fragile, the main bug source</li>
+        <li>Ayah matching by per-verse fuzzy constraint propagation against 6,236 verses</li>
+        <li>Keeps takbeer/silence as classified "segments" you must hand-review</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:6px">What you actually want</h3>
+      <ul class="clean">
+        <li><b>One</b> command, at most <b>one</b> review screen</li>
+        <li><b>True transparency</b> — no background at all, text floats over your footage</li>
+        <li><b>Only recitation</b> — ruku, sujood, takbeer, tashahhud, silence auto-removed</li>
+        <li><b>Ayah-by-ayah</b> follow-along (robust) &mdash; word glow is an optional extra</li>
+        <li>Correct ayahs identified <b>automatically</b> and reliably</li>
+        <li>A trimmed montage whose length = total recitation time</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout">
+    <div class="lbl">Root cause of "inaccurate"</div>
+    <p style="margin:6px 0 0">The accuracy pain isn't the Whisper model — it's the <b>matching strategy</b>. Matching each verse independently and stitching boundaries is brittle. The fix (Section 4) is to treat the whole Quran as one 77k-word sequence and do a single robust <b>local alignment</b> per recitation run. That one change removes most of the "wrong ayah / drifting boundary" bugs.</p>
+  </div>
+  <div class="callout warn">
+    <div class="lbl">Root cause of "too many steps"</div>
+    <p style="margin:6px 0 0">Three checkpoints exist because each stage is individually untrustworthy. Once matching is reliable, two of the three reviews collapse into a <b>single timeline confirmation</b>, and the theme checkpoint disappears entirely (there's no theme — it's transparent).</p>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="product">
+  <h2><span class="num">02</span> Product definition (decisions locked in)</h2>
+  <p class="lead">One sentence: <b>drop a prayer recording in, get back a transparent <code>.mov</code> overlay containing only the recitation, with the current ayah shown and advancing in sync.</b></p>
+  <div class="grid g3">
+    <div class="panel soft">
+      <div class="kicker" style="color:var(--green)">Decision 1</div>
+      <h3 style="margin-top:4px">True alpha output</h3>
+      <p class="small">Render RGBA frames with a genuinely transparent background, encode to an alpha-capable codec. No green spill, clean glow edges, works directly in CapCut / Premiere / DaVinci / Final Cut with no keying.</p>
+      <div class="swatch-row">
+        <div class="checker">ﷲ</div>
+        <span class="small">transparent, not green</span>
+      </div>
+    </div>
+    <div class="panel soft">
+      <div class="kicker" style="color:var(--green)">Decision 2</div>
+      <h3 style="margin-top:4px">Trimmed montage</h3>
+      <p class="small">Output excludes every non-recitation moment. Final clip = recitation spans stitched end-to-end. A sidecar <code>cuts.json</code> EDL is also written so you can re-trim your own footage to match if you ever want the long version.</p>
+    </div>
+    <div class="panel soft">
+      <div class="kicker" style="color:var(--green)">Decision 3</div>
+      <h3 style="margin-top:4px">Free by default</h3>
+      <p class="small">100% local &amp; free on a Mac or NVIDIA GPU; free on Google Colab if you have neither. A paid API is offered only as an optional convenience/accuracy upgrade, never a requirement (Section 8).</p>
+    </div>
+  </div>
+  <div class="callout info">
+    <div class="lbl">Design principle</div>
+    <p style="margin:6px 0 0"><b>Ayah-level is the default; word-level is opt-in.</b> Your goal is "ayah-by-ayah follow-along." Highlighting the whole current ayah and advancing one ayah at a time is dramatically more robust than per-word glow sweeps, and it's what removes the majority of visible glitches. Word-by-word stays available as an optional flag for those who want it.</p>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="arch">
+  <h2><span class="num">03</span> New architecture &mdash; 4 steps, 1 review</h2>
+  <p class="lead">Collapse the 5-stage / 3-checkpoint flow into a single linear pass with one optional human confirmation. One pipeline, not two.</p>
+  <div class="panel">
+    <div class="flow">
+      <div class="step">
+        <div class="dot">A</div>
+        <div class="body">
+          <h4>Ingest &amp; transcribe <span class="tag reuse">reuse audio + whisper</span></h4>
+          <p>Load audio once. Light denoise/normalize (keep the good effects chain). Transcribe the <b>full</b> recording in one pass with a Quran-tuned Whisper, producing a flat stream of words with timestamps &amp; confidences. No silence-based segmentation drives logic anymore.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="dot">B</div>
+        <div class="body">
+          <h4>Locate the recitation <span class="tag rebuild">new core</span></h4>
+          <p>Align the word stream against the full Quran corpus (Section 4). Output: labeled ayah spans <code>(surah, ayah, start_ms, end_ms, confidence)</code>. Everything that <i>doesn't</i> align to contiguous Quran — takbeer, tasbeeh in ruku/sujood, tashahhud, salam, coughs, silence — is dropped automatically. <b>This is the "skip non-recitation" engine.</b></p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="dot">✓</div>
+        <div class="body">
+          <h4>Confirm timeline <span class="tag" style="background:rgba(245,185,74,.14);color:var(--amber);border:1px solid rgba(245,185,74,.35)">1 review (auto-skippable)</span></h4>
+          <p>A single web view: a horizontal timeline of detected ayah spans over the waveform. Click a span to hear it, fix a boundary or surah:ayah, toggle keep/drop. Auto-approved when every span clears the confidence threshold — most clean recordings skip this entirely.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="dot">C</div>
+        <div class="body">
+          <h4>Render transparent frames <span class="tag rebuild">new renderer</span></h4>
+          <p>For each kept span, render RGBA frames: the ayah's Arabic text (full diacritics from the canonical corpus, properly shaped + bidi), optional translation, current-ayah highlight, transparent everywhere else. Streamed straight into the encoder (no frame folders on disk).</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="dot">D</div>
+        <div class="body">
+          <h4>Assemble montage <span class="tag reuse">reuse ffmpeg</span></h4>
+          <p>Concatenate only the kept spans (audio + alpha video together) into the final overlay, encoded with an alpha codec. Emit <code>overlay.mov</code> (+ optional <code>overlay.webm</code>) and <code>cuts.json</code>.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <h3>Single output contract</h3>
+  <p>Every step reads/writes one well-typed checkpoint so any step is independently re-runnable — but the user only ever sees one command.</p>
+<pre><span class="c"># the whole product, one line</span>
+<span class="k">qvp</span> overlay prayer.m4a -o overlay.mov
+
+<span class="c"># optional knobs</span>
+<span class="k">qvp</span> overlay prayer.m4a --translation off --word-glow on --review auto --webm</pre>
+</section>
+
+<!-- 4 -->
+<section id="accuracy">
+  <h2><span class="num">04</span> The accuracy core: corpus-wide local alignment</h2>
+  <p class="lead">This section is the single biggest quality lever. It replaces both <code>structural_detector.py</code> + <code>ayah_detector.py</code> + per-verse fuzzy matching with one robust algorithm.</p>
+
+  <h3>The idea</h3>
+  <p>A reciter recites <b>contiguous</b> Quran. So the problem "which ayahs were recited, and where do they start/end?" is exactly <b>local sequence alignment</b> of the transcript against the Quran, the same algorithm used to find a gene inside a genome.</p>
+  <ol class="clean">
+    <li>Build the corpus once: concatenate all 6,236 verses into one array of ~77k words, each tagged <code>(surah, ayah, idx)</code>. Normalize (strip diacritics, unify alef/hamza/ya/ta-marbuta) via the existing <code>normalize_arabic</code>.</li>
+    <li>Normalize the Whisper word stream the same way.</li>
+    <li><b>Anchor + extend:</b> find rare matching n-grams to seed candidate regions (so we don't brute-force 77k every time), then run a banded <b>Smith–Waterman</b> local alignment around each seed. Gaps absorb ASR errors and reciter slips; the alignment naturally starts/stops where the recitation does.</li>
+    <li>Each aligned transcript word inherits a <code>(surah, ayah)</code> label + its ASR timestamp. Group consecutive same-ayah words &rarr; ayah spans with real start/end times.</li>
+  </ol>
+
+  <div class="callout">
+    <div class="lbl">Why this fixes "wrong ayah"</div>
+    <p style="margin:6px 0 0">A short ASR phrase can fuzzy-match dozens of verses. But it can only sit in <b>one</b> place inside a contiguous alignment that also has to explain the words before and after it. Context disambiguates — the same reason it's easy to locate a sentence in a book even if the sentence appears in fragments elsewhere.</p>
+  </div>
+
+  <h3>How non-recitation gets skipped — for free</h3>
+  <p>Anything that <i>fails</i> to align to contiguous Quran above threshold is, by definition, not recitation. We add a tiny <b>dhikr lexicon</b> so these are labeled (not just dropped) for the review UI:</p>
+  <table>
+    <thead><tr><th>Spoken content</th><th>How it's handled</th><th>In montage?</th></tr></thead>
+    <tbody>
+      <tr><td>Quranic recitation</td><td class="good">Aligns to corpus &rarr; labeled ayah span</td><td class="good">Kept</td></tr>
+      <tr><td>Takbeer (الله أكبر)</td><td>Matches dhikr lexicon</td><td class="bad">Dropped</td></tr>
+      <tr><td>Ruku / Sujood tasbeeh</td><td>Matches dhikr lexicon</td><td class="bad">Dropped</td></tr>
+      <tr><td>Tashahhud / Salam</td><td>Matches dhikr lexicon</td><td class="bad">Dropped</td></tr>
+      <tr><td>Quiet rakah / long pause</td><td>No words / no alignment</td><td class="bad">Dropped</td></tr>
+      <tr><td>Coughs, shuffling, "Ameen"</td><td>No corpus alignment</td><td class="bad">Dropped</td></tr>
+    </tbody>
+  </table>
+  <p class="small">Result: the montage is exactly the union of aligned recitation spans. Rakat structure (which the old code worked hard to detect) becomes a <i>derived</i> label for the review UI, not a load-bearing dependency.</p>
+
+  <h3>Model choice drives the ceiling</h3>
+  <p>Alignment tolerates ASR noise, but a Quran-tuned model still gives a big head start. Recommended ladder (all free, local):</p>
+  <table>
+    <thead><tr><th>Model</th><th>Approx WER (Arabic Quran)</th><th>Size / needs</th><th>Use when</th></tr></thead>
+    <tbody>
+      <tr><td><code>tarteel-ai/whisper-base-ar-quran</code></td><td>~5.8%</td><td>~290&nbsp;MB · CPU-ok</td><td>Default / CPU</td></tr>
+      <tr><td><code>IJyad/whisper-large-v3-Tarteel</code> <span class="rec">best free accuracy</span></td><td>~3–4%</td><td>~3&nbsp;GB · 6&nbsp;GB+ VRAM or Colab</td><td>GPU / Colab</td></tr>
+      <tr><td><code>whisper.cpp</code> + Quran GGUF (Metal)</td><td>~5–6%</td><td>Mac-native, fast</td><td>Apple Silicon</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 5 -->
+<section id="alpha">
+  <h2><span class="num">05</span> True-alpha rendering &amp; encoding</h2>
+  <p class="lead">No themes, no gradients, no opaque panels. Just shaped text with an alpha channel.</p>
+  <div class="grid g2">
+    <div class="panel">
+      <h3 style="margin-top:6px">Frames</h3>
+      <ul class="clean">
+        <li>Pillow <code>Image.new("RGBA", size, (0,0,0,0))</code> — fully transparent canvas.</li>
+        <li>Draw only: current ayah (Arabic, Amiri/Uthmani, reshaped + bidi), optional translation line, ayah number medallion, optional progress dots.</li>
+        <li>Glow/shadow drawn into the alpha layer so edges feather cleanly (the win over green-screen).</li>
+        <li>Keep the existing <code>layout.py</code> shaping &amp; <code>word_highlight.py</code> glow — just retarget them onto an RGBA canvas.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:6px">Encode (pipe, no disk)</h3>
+      <p class="small">Stream RGBA frames into ffmpeg stdin and pick an alpha codec by target editor:</p>
+<pre><span class="c"># ProRes 4444 — Premiere/FCP/DaVinci/CapCut</span>
+ffmpeg -f rawvideo -pix_fmt rgba -s 1920x1080 -r 30 -i - \
+  -i recitation_audio.m4a \
+  -c:v <span class="k">prores_ks</span> -profile:v 4444 \
+  -pix_fmt <span class="k">yuva444p10le</span> -c:a aac \
+  overlay.mov
+
+<span class="c"># VP9/WebM alpha — web / lightweight</span>
+ffmpeg ... -c:v <span class="k">libvpx-vp9</span> \
+  -pix_fmt <span class="k">yuva420p</span> -auto-alt-ref 0 overlay.webm</pre>
+    </div>
+  </div>
+  <div class="callout warn">
+    <div class="lbl">Why not literal green?</div>
+    <p style="margin:6px 0 0">You chose true alpha — correct call. Green chroma-key bleeds into anti-aliased text edges and glow halos, producing a green fringe that's painful to clean on ornate Arabic letterforms. True alpha sidesteps keying entirely. (We can still emit a green-matte <code>.mp4</code> as a fallback for any editor that won't take alpha — one extra ffmpeg call.)</p>
+  </div>
+</section>
+
+<!-- 6 -->
+<section id="montage">
+  <h2><span class="num">06</span> Trimmed montage assembly</h2>
+  <p class="lead">The output is only the recited spans, stitched in order, audio and overlay cut together so they stay in sync.</p>
+  <ul class="clean">
+    <li>From the kept ayah spans, merge adjacent spans separated by &lt; ~400&nbsp;ms into continuous recitation "runs" (avoids choppy micro-cuts mid-ayah-flow).</li>
+    <li>For each run, cut the processed audio to <code>[start,end]</code> and render its overlay frames; concatenate runs with ffmpeg's concat demuxer.</li>
+    <li>Optional short cross-dissolve on the alpha layer between runs so cuts don't pop.</li>
+    <li>Write <code>cuts.json</code> (an EDL): original-timeline in/out of every kept run, so you can trim your own camera footage identically.</li>
+  </ul>
+<pre><span class="c">// cuts.json — the sidecar that lets you re-trim your real video</span>
+{
+  "source": "prayer.m4a",
+  "runs": [
+    {"i":  "00:01:12.40", "o": "00:03:48.10", "rakat": 1, "ayahs": "2:1-2:16"},
+    {"i":  "00:07:05.00", "o": "00:09:51.30", "rakat": 2, "ayahs": "2:17-2:29"}
+  ],
+  "total_recitation": "00:42:18.00"
+}</pre>
+  <p class="small">Because the overlay and <code>cuts.json</code> share the same run list, your edited footage and the overlay line up frame-accurately when you import both.</p>
+</section>
+
+<!-- 7 -->
+<section id="stack">
+  <h2><span class="num">07</span> Recommended tech stack</h2>
+  <p class="lead">Mostly the same proven libraries you already depend on — we drop the heavy, fragile pieces and the multi-page UI.</p>
+  <table>
+    <thead><tr><th>Layer</th><th>Choice</th><th>Cost</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>ASR</td><td><code>faster-whisper</code> (Tarteel models) · <code>whisper.cpp</code> on Mac</td><td><span class="tag free">free</span></td><td>Quran-tuned fine-tunes are the accuracy edge</td></tr>
+      <tr><td>Alignment</td><td>Custom Smith–Waterman over Quran corpus + <code>rapidfuzz</code></td><td><span class="tag free">free</span></td><td>The new core; ~300 lines, pure Python/NumPy</td></tr>
+      <tr><td>Quran text</td><td><code>pyquran</code> (Uthmani + diacritics) + word DB</td><td><span class="tag free">free</span></td><td>Already vendored</td></tr>
+      <tr><td>Audio</td><td><code>pydub</code>, <code>pedalboard</code>, <code>noisereduce</code>, <code>pyloudnorm</code></td><td><span class="tag free">free</span></td><td>Keep existing effects chain as-is</td></tr>
+      <tr><td>Text shaping</td><td><code>Pillow</code> RGBA · <code>arabic-reshaper</code> · <code>python-bidi</code></td><td><span class="tag free">free</span></td><td>Retarget existing renderer to alpha</td></tr>
+      <tr><td>Encode</td><td><code>ffmpeg</code> — ProRes 4444 / VP9 alpha</td><td><span class="tag free">free</span></td><td>Pipe mode, no frame folders</td></tr>
+      <tr><td>Review UI</td><td>One <b>Flask</b> page (timeline + waveform), <code>wavesurfer.js</code></td><td><span class="tag free">free</span></td><td>Replaces 3 templates + socketio</td></tr>
+      <tr><td>CLI</td><td><code>typer</code> or stdlib <code>argparse</code></td><td><span class="tag free">free</span></td><td>Single <code>qvp overlay</code> command</td></tr>
+      <tr><td>Optional ASR upgrade</td><td>OpenAI Whisper API / ElevenLabs Scribe</td><td><span class="tag paid">paid</span></td><td>Convenience only — see Section 8</td></tr>
+    </tbody>
+  </table>
+  <div class="callout info">
+    <div class="lbl">Dropped from the stack</div>
+    <p style="margin:6px 0 0"><code>dtw-python</code> &amp; per-word DTW (replaced by ayah-level alignment), <code>flask-socketio</code> live theme preview, the 8 theme YAMLs + theme editor, <code>structural_detector</code> / <code>rakat_detector</code> heuristics, and the dual v1/v2 pipeline split. Less code = fewer bugs.</p>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="compute">
+  <h2><span class="num">08</span> Where to run it — free vs paid</h2>
+  <p class="lead">You said you're unsure about hardware, so here's the honest trade-off. <b>You can do this 100% free.</b> Paid only buys convenience or a few accuracy points.</p>
+
+  <div class="grid g2">
+    <div class="panel">
+      <h3 style="margin-top:6px">If you have a Mac (Apple Silicon)<span class="rec">free, recommended</span></h3>
+      <p class="small"><code>whisper.cpp</code> / MLX-Whisper run on the Neural Engine + GPU. A 90-min prayer transcribes in roughly real-time-ish to a few minutes. Everything stays on-device. Zero cost, zero account.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:6px">If you have an NVIDIA GPU (6&nbsp;GB+)<span class="rec">free, fastest</span></h3>
+      <p class="small"><code>faster-whisper</code> + the large-v3 Tarteel fine-tune. ~2–5&nbsp;min for a 90-min recording at the best accuracy tier. Zero cost.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:6px">No GPU, CPU only</h3>
+      <p class="small">Works with the <code>base</code> Tarteel model, just slower (~10–25&nbsp;min for 90&nbsp;min audio). Still $0. Fine if you're not in a hurry.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:6px">No capable machine? &rarr; Google Colab<span class="rec">free, zero install</span></h3>
+      <p class="small">A provided Colab notebook gives you a free T4 GPU in the browser. Upload audio &rarr; run all cells &rarr; download <code>overlay.mov</code>. Best "I don't want to install anything" path, and it runs the top-accuracy model. Free tier has session/time limits but is ample for a single prayer.</p>
+    </div>
+  </div>
+
+  <h3>Paid options &mdash; optional, never required</h3>
+  <table>
+    <thead><tr><th>Option</th><th>Rough cost</th><th>What it buys</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>Rented GPU (RunPod / Lambda T4)</td><td>~$0.20–0.40/hr</td><td>Top model, no local setup, no Colab limits</td><td class="warn">Nice for batches</td></tr>
+      <tr><td>OpenAI Whisper API</td><td>~$0.006/min (~$0.36 / hr audio)</td><td>Zero setup, word timestamps</td><td class="warn">Generic, <b>not</b> Quran-tuned &rarr; alignment does more work</td></tr>
+      <tr><td>ElevenLabs Scribe / AssemblyAI</td><td>~$0.20–0.40 / hr audio</td><td>Strong general Arabic ASR</td><td class="warn">Convenience, not accuracy on Quran specifically</td></tr>
+    </tbody>
+  </table>
+  <div class="callout">
+    <div class="lbl">Recommendation</div>
+    <p style="margin:6px 0 0">Build for <b>free local + a free Colab notebook</b>. Add a thin, optional "ASR provider" interface so a paid API can be dropped in later with one config line — but ship without needing it. For Quran specifically, the free Tarteel fine-tunes beat generic paid APIs, so paid is genuinely a convenience choice, not an accuracy one.</p>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="ux">
+  <h2><span class="num">09</span> UX: from 8 screens to 1</h2>
+  <div class="grid g2">
+    <div class="panel">
+      <h3 style="margin-top:6px">Before</h3>
+      <ul class="clean small">
+        <li>Setup wizard &middot; GPU detect &middot; project wizard (6 sub-steps)</li>
+        <li>Checkpoint 1 — segment classification table</li>
+        <li>Checkpoint 2 — ayah boundaries + word alignment</li>
+        <li>Checkpoint 3 — theme picker + live preview</li>
+        <li>Per-reciter audio profile config</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:6px">After</h3>
+      <ul class="clean small">
+        <li><code>qvp overlay prayer.m4a</code> — that's the happy path</li>
+        <li><b>One</b> timeline review page (waveform + ayah spans), auto-skipped when confident</li>
+        <li>Sensible audio defaults; flags only if you want them</li>
+        <li>No theme step — output is transparent</li>
+      </ul>
+    </div>
+  </div>
+  <h3>The single review screen</h3>
+  <p>A horizontal waveform with colored blocks for each detected ayah span. Click to scrub-play that span. Inline edit of <code>surah:ayah</code> and drag-handles for boundaries. A "drop" toggle per span. Low-confidence spans are pre-flagged amber. Submit &rarr; render. This replaces three separate review pages and the entire theme editor.</p>
+</section>
+
+<!-- 10 -->
+<section id="reuse">
+  <h2><span class="num">10</span> Reuse vs. rebuild (don't throw away the good parts)</h2>
+  <table>
+    <thead><tr><th>Module</th><th>Verdict</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><code>qvp/audio/effects_chain.py</code>, <code>effects.py</code>, <code>normalize.py</code></td><td><span class="tag reuse">reuse</span></td><td>Keep — the effects chain is solid. Make it lighter by default.</td></tr>
+      <tr><td><code>qvp/transcribe/full_transcriber.py</code></td><td><span class="tag reuse">reuse</span></td><td>Keep full-audio transcription; wrap behind an ASR-provider interface.</td></tr>
+      <tr><td><code>qvp/quran/*</code> (<code>text_utils</code>, <code>word_db</code>, <code>api</code>)</td><td><span class="tag reuse">reuse</span></td><td>Normalization + corpus are exactly what alignment needs.</td></tr>
+      <tr><td><code>qvp/visuals/layout.py</code>, <code>word_highlight.py</code></td><td><span class="tag reuse">reuse</span></td><td>Retarget onto an RGBA/transparent canvas.</td></tr>
+      <tr><td><code>qvp/compose/ffmpeg_runner.py</code></td><td><span class="tag reuse">reuse</span></td><td>Extend with alpha codecs + concat-of-runs.</td></tr>
+      <tr><td><code>structural_detector.py</code>, <code>rakat_detector.py</code>, <code>ayah_detector.py</code>, <code>rakat_ayah_matcher.py</code></td><td><span class="tag rebuild">replace</span></td><td>Superseded by one corpus-alignment module.</td></tr>
+      <tr><td><code>word_aligner.py</code> (DTW), <code>mistake_tracker.py</code></td><td><span class="tag rebuild">demote</span></td><td>Only needed for opt-in word-glow mode; off the default path.</td></tr>
+      <tr><td><code>qvp/visuals/themes/*</code>, theme editor, <code>flask-socketio</code></td><td><span class="tag rebuild">drop</span></td><td>No themes in a transparent overlay.</td></tr>
+      <tr><td><code>pipeline.py</code> (v1 + v2 in one file)</td><td><span class="tag rebuild">replace</span></td><td>One linear orchestrator + a thin CLI.</td></tr>
+      <tr><td><code>installer/</code> (Inno Setup, Tkinter)</td><td><span class="tag" style="background:rgba(245,185,74,.14);color:var(--amber);border:1px solid rgba(245,185,74,.35)">defer</span></td><td>Revisit after the core is solid; Colab covers non-technical users first.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 11 -->
+<section id="roadmap">
+  <h2><span class="num">11</span> Roadmap</h2>
+  <p class="lead">Sequenced so you get a working end-to-end overlay early, then sharpen accuracy and polish. Estimates assume focused part-time work; each phase ends with something runnable.</p>
+
+  <div class="phase">
+    <div class="head"><h3>Phase 0 — Spike: prove the alpha overlay</h3><span class="when">~2–3 days</span></div>
+    <div class="inner">
+      <ul class="clean">
+        <li>Hard-code one known surah + timestamps; render RGBA frames of the ayah text.</li>
+        <li>Encode a ProRes 4444 <code>.mov</code>; confirm it keys cleanly over test footage in your editor.</li>
+      </ul>
+      <p class="deliverable"><b>Deliverable:</b> a transparent <code>overlay.mov</code> that drops onto a video with zero keying. De-risks the whole output format before investing in detection.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="head"><h3>Phase 1 — Accuracy core: corpus alignment</h3><span class="when">~1–1.5 weeks</span></div>
+    <div class="inner">
+      <ul class="clean">
+        <li>Build the 77k-word corpus index with <code>(surah,ayah,idx)</code> tags + normalization.</li>
+        <li>Implement anchor-seeded Smith–Waterman; output labeled ayah spans + confidences.</li>
+        <li>Add the dhikr lexicon; everything unaligned is dropped &rarr; recitation spans only.</li>
+        <li>Validate against 3–5 real Taraweeh recordings; measure ayah-ID accuracy &amp; boundary error.</li>
+      </ul>
+      <p class="deliverable"><b>Deliverable:</b> <code>spans.json</code> from real audio — correct surah:ayah and timings, non-recitation removed. <b>This is the make-or-break milestone.</b></p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="head"><h3>Phase 2 — End-to-end montage (headless)</h3><span class="when">~1 week</span></div>
+    <div class="inner">
+      <ul class="clean">
+        <li>Wire ingest &rarr; transcribe &rarr; align &rarr; render &rarr; concat into one CLI command.</li>
+        <li>Merge spans into runs; cut audio + overlay together; emit <code>cuts.json</code> EDL.</li>
+        <li>Ayah-level highlight as default render.</li>
+      </ul>
+      <p class="deliverable"><b>Deliverable:</b> <code>qvp overlay prayer.m4a -o overlay.mov</code> works start-to-finish, no UI.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="head"><h3>Phase 3 — The one review screen</h3><span class="when">~1 week</span></div>
+    <div class="inner">
+      <ul class="clean">
+        <li>Single Flask page: waveform + ayah-span timeline (<code>wavesurfer.js</code>), play/scrub, edit surah:ayah, drag boundaries, drop toggle.</li>
+        <li>Confidence-gated auto-skip; submit re-renders.</li>
+      </ul>
+      <p class="deliverable"><b>Deliverable:</b> a human can correct the rare miss in under a minute; clean recordings need no interaction.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="head"><h3>Phase 4 — Free access for non-technical use</h3><span class="when">~3–4 days</span></div>
+    <div class="inner">
+      <ul class="clean">
+        <li>Google Colab notebook (upload &rarr; run &rarr; download), top-tier model preloaded.</li>
+        <li>Pluggable ASR-provider interface (local default; optional paid API behind one config line).</li>
+      </ul>
+      <p class="deliverable"><b>Deliverable:</b> anyone can produce an overlay for free in the browser, no install.</p>
+    </div>
+  </div>
+
+  <div class="phase">
+    <div class="head"><h3>Phase 5 — Polish &amp; options</h3><span class="when">ongoing</span></div>
+    <div class="inner">
+      <ul class="clean">
+        <li>Opt-in word-by-word glow (reuses DTW + mistake tracker on the off-default path).</li>
+        <li>WebM alpha + green-matte fallback exports; translation/transliteration toggles; ayah-number medallions &amp; subtle run cross-dissolves.</li>
+        <li>Optional desktop packaging once the core is proven.</li>
+      </ul>
+      <p class="deliverable"><b>Deliverable:</b> the niceties, added without touching the reliable core.</p>
+    </div>
+  </div>
+
+  <div class="callout info">
+    <div class="lbl">Critical path</div>
+    <p style="margin:6px 0 0">Phase 0 de-risks output; <b>Phase 1 is where accuracy is won or lost</b>. Everything after is plumbing and polish. If Phase 1 hits its accuracy bar on real recordings, the "buggy / inaccurate / too many steps" complaints are all resolved structurally.</p>
+  </div>
+</section>
+
+<!-- 12 -->
+<section id="risks">
+  <h2><span class="num">12</span> Risks &amp; mitigations</h2>
+  <table>
+    <thead><tr><th>Risk</th><th>Severity</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>Reciter recites <i>non-contiguous</i> ayahs (skips around, joins surahs)</td><td class="warn">Med</td><td>Local alignment handles each contiguous run independently; multiple runs per rakah are fine. Review screen catches the rare oddity.</td></tr>
+      <tr><td>Boundary timing slightly off at ayah edges</td><td class="warn">Med</td><td>Snap boundaries to nearest silence/breath; small lead/tail padding; manual drag-handle in review.</td></tr>
+      <tr><td>Editor won't accept ProRes/WebM alpha</td><td class="good">Low</td><td>Emit green-matte fallback with one extra ffmpeg call; ProRes 4444 is near-universal anyway.</td></tr>
+      <tr><td>Heavy ASR model too slow on CPU</td><td class="good">Low</td><td>Tiered models; Colab/GPU path; transcription is the only heavy step and runs once.</td></tr>
+      <tr><td>Dhikr phrases vary by madhhab/reciter</td><td class="good">Low</td><td>Lexicon is data, not code — easy to extend; unmatched dhikr simply fails to align and is dropped anyway.</td></tr>
+      <tr><td>Arabic shaping/diacritics render wrong in Pillow</td><td class="good">Low</td><td>Reuse the already-working <code>arabic-reshaper</code> + <code>python-bidi</code> path; canonical text comes from the corpus, not ASR.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  <p><b>Summary.</b> Pivot the product to a transparent, recitation-only overlay; replace fragile per-verse matching with one corpus-wide local alignment (the accuracy fix); render true-alpha frames straight to ProRes/WebM; collapse 3 checkpoints + a theme editor into a single auto-skippable review. Ships 100% free on Mac/GPU/Colab, with paid APIs as an optional convenience.</p>
+  <p class="small">Next step: confirm this direction, then I'll seed <code>orchestration/TODO.md</code> with Phase 0–1 tasks and start the alpha-overlay spike.</p>
+</footer>
+
+</div>
+</body>
+</html>
