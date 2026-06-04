@@ -1,3 +1,36 @@
-# Active TODO Items
+# Active TODO Items — Transparent Ayah Overlay Rebuild
 
-<!-- Only active items live here. Remove when completed. -->
+Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
+Building on branch `claude/overlay-rebuild`. New code lives in `qvp/overlay/`
+so the legacy pipeline keeps working until the rebuild is proven.
+
+## Phase 0 — Alpha overlay spike (prove the output format)
+- [x] `qvp/overlay/render.py` — RGBA transparent frame renderer for one ayah
+- [x] `qvp/overlay/encode.py` — ffmpeg alpha encoder command builder (ProRes 4444 / VP9)
+- [ ] End-to-end: render a known ayah → `overlay.mov`, verify it keys over footage
+
+## Phase 1 — Accuracy core: corpus-wide local alignment (make-or-break)
+- [x] `qvp/overlay/corpus.py` — flat 77k-word Quran corpus index, (surah,ayah,idx) tagged
+- [x] `qvp/overlay/dhikr.py` — dhikr lexicon (takbeer/tasbeeh/tashahhud/salam) matcher
+- [x] `qvp/overlay/aligner.py` — anchor-seeded Smith–Waterman → labeled ayah spans
+- [x] Drop non-recitation automatically (anything not aligned to contiguous Quran)
+- [ ] Validate against 3–5 real Taraweeh recordings (needs sample audio + Whisper)
+
+## Phase 2 — End-to-end montage (headless)
+- [x] `qvp/overlay/spans.py` — AyahSpan / RecitationRun dataclasses + cuts.json EDL
+- [x] `qvp/overlay/pipeline.py` — ingest → transcribe → align → render → montage
+- [x] `qvp/overlay/cli.py` — single `qvp overlay <audio>` command
+- [ ] Merge spans into runs, cut audio + overlay together, concat
+
+## Phase 3 — Single review screen
+- [ ] One Flask page: waveform + ayah-span timeline (wavesurfer.js), edit/drop
+- [ ] Confidence-gated auto-skip
+
+## Phase 4 — Free access
+- [ ] Google Colab notebook (upload → run → download)
+- [ ] Pluggable ASR-provider interface (local default; optional paid API)
+
+## Phase 5 — Polish
+- [ ] Opt-in word-by-word glow (reuse DTW path)
+- [ ] WebM + green-matte fallback exports; translation/transliteration toggles
+</content>

@@ -1,0 +1,102 @@
+"""Tests for the alpha renderer, encoder command builder, and montage.
+
+These avoid invoking ffmpeg/Whisper so they run anywhere; they cover the
+pure logic (transparency, command construction, run merging, EDL).
+"""
+
+import json
+
+import pytest
+
+from qvp.overlay.spans import AyahSpan, RecitationRun, build_edl
+from qvp.overlay.render import RenderOptions, render_ayah_frame
+from qvp.overlay.encode import build_ffmpeg_cmd
+from qvp.overlay.montage import merge_spans_into_runs, assign_rakats
+
+
+def _span(surah, ayah, a, b, text="نص"):
+    return AyahSpan(surah, ayah, a, b, confidence=0.9, word_count=2,
+                    matched_words=2, text=text)
+
+
+def test_frame_is_transparent_rgba():
+    span = _span(1, 1, 0, 2000, "بسم الله الرحمن الرحيم")
+    opts = RenderOptions(width=640, height=360)
+    img = render_ayah_frame(span, 1000, opts, translation="In the name of God")
+    assert img.mode == "RGBA"
+    assert img.size == (640, 360)
+    # Corners are fully transparent (no background).
+    assert img.getpixel((0, 0))[3] == 0
+    assert img.getpixel((639, 359))[3] == 0
+    # Something was drawn somewhere (alpha > 0 in the band of pixels).
+    alpha_max = max(img.getpixel((x, 180))[3]
+                    for x in range(0, 640, 8))
+    assert alpha_max > 0
+    # Translation line below center is actually rendered (regression guard:
+    # fractional alpha must not floor to 0).
+    tr_row = 180 + opts.arabic_size + 40
+    tr_alpha = max(img.getpixel((x, tr_row))[3] for x in range(0, 640, 4))
+    assert tr_alpha > 0
+
+
+def test_frame_transparent_outside_ayah_window():
+    span = _span(1, 1, 1000, 2000)
+    opts = RenderOptions(width=320, height=180)
+    # Before the ayah starts → fully transparent frame.
+    img = render_ayah_frame(span, 0, opts)
+    assert all(img.getpixel((x, 90))[3] == 0 for x in range(0, 320, 16))
+
+
+def test_build_ffmpeg_cmd_mov():
+    cmd = build_ffmpeg_cmd("overlay.mov", 1920, 1080, 30, "audio.m4a")
+    assert "prores_ks" in cmd and "yuva444p10le" in cmd
+    assert "-pix_fmt" in cmd and "rgba" in cmd  # stdin format
+    assert cmd[-1] == "overlay.mov"
+    assert "audio.m4a" in cmd
+
+
+def test_build_ffmpeg_cmd_webm_no_audio():
+    cmd = build_ffmpeg_cmd("overlay.webm", 1280, 720, 24)
+    assert "libvpx-vp9" in cmd and "yuva420p" in cmd
+    assert "-c:a" not in cmd  # no audio input
+
+
+def test_build_ffmpeg_cmd_rejects_bad_container():
+    with pytest.raises(ValueError):
+        build_ffmpeg_cmd("overlay.mp4", 1920, 1080, 30)
+
+
+def test_merge_runs_and_gaps():
+    spans = [
+        _span(1, 1, 0, 1000),
+        _span(1, 2, 1200, 2000),       # 200ms gap → same run
+        _span(112, 1, 60000, 61000),   # huge gap → new run
+    ]
+    runs = merge_spans_into_runs(spans, max_gap_ms=400)
+    assert len(runs) == 2
+    assert len(runs[0].spans) == 2
+    assert runs[0].ayah_range == "1:1-1:2"
+    assert runs[1].ayah_range == "112:1"
+
+
+def test_assign_rakats_on_fatiha():
+    runs = merge_spans_into_runs([
+        _span(1, 1, 0, 1000), _span(1, 2, 1100, 2000),
+    ], max_gap_ms=400) + merge_spans_into_runs([
+        _span(1, 1, 60000, 61000), _span(2, 255, 61100, 62000),
+    ], max_gap_ms=400)
+    assign_rakats(runs)
+    assert runs[0].rakat == 1
+    assert runs[-1].rakat == 2  # second Fatiha → rakat 2
+
+
+def test_edl_shape():
+    runs = merge_spans_into_runs([_span(1, 1, 1000, 3000)], max_gap_ms=400)
+    assign_rakats(runs)
+    edl = build_edl("prayer.m4a", runs)
+    assert edl["source"] == "prayer.m4a"
+    assert edl["runs"][0]["i"] == "00:00:01.000"
+    assert edl["runs"][0]["o"] == "00:00:03.000"
+    assert edl["total_recitation"] == "00:00:02.000"
+    # round-trips through JSON
+    assert json.loads(json.dumps(edl))["runs"][0]["ayahs"] == "1:1"
