@@ -22,3 +22,7 @@ max-complexity = 12
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# Make the repo-root `qvp` package importable under the bare `pytest`
+# console script (which, unlike `python -m pytest`, does not add cwd to
+# sys.path). Keeps CI and local runs consistent without an editable install.
+pythonpath = ["."]
