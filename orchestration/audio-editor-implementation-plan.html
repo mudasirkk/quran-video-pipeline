@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QVP — Interactive Audio Editor · Implementation Plan</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#161b22; --panel2:#1c2230; --line:#2a3240;
+    --ink:#e8edf4; --muted:#9aa7b8; --accent:#e8d5a3; --accent2:#7fb3ff;
+    --good:#5fd38a; --warn:#f0b84a; --bad:#ef6a6a; --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.6;font-size:15px}
+  a{color:var(--accent2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px 120px}
+  header.hero{padding:56px 0 28px;border-bottom:1px solid var(--line);margin-bottom:8px}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+  h1{font-size:34px;line-height:1.15;margin:10px 0 8px;font-weight:700}
+  .sub{color:var(--muted);font-size:16px;max-width:760px}
+  .meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+  .pill{font-family:var(--mono);font-size:12px;background:var(--panel2);border:1px solid var(--line);
+    color:var(--muted);padding:4px 10px;border-radius:999px}
+  nav.toc{position:sticky;top:0;background:rgba(14,17,22,.92);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:34px;z-index:5}
+  nav.toc .wrap{display:flex;gap:6px 14px;flex-wrap:wrap;padding-bottom:0;padding-top:0}
+  nav.toc a{font-size:13px;color:var(--muted)}
+  nav.toc a:hover{color:var(--ink);text-decoration:none}
+  section{margin:0 0 44px;scroll-margin-top:64px}
+  h2{font-size:23px;margin:0 0 6px;display:flex;align-items:baseline;gap:12px}
+  h2 .n{font-family:var(--mono);font-size:14px;color:var(--accent);font-weight:500}
+  h3{font-size:17px;margin:26px 0 8px;color:var(--ink)}
+  h4{font-size:14px;margin:18px 0 6px;color:var(--accent);font-family:var(--mono);font-weight:500;letter-spacing:.03em}
+  p{margin:8px 0}
+  .lead{color:var(--muted);font-size:15.5px;border-left:2px solid var(--line);padding-left:14px;margin:10px 0 18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:16px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  @media(max-width:760px){.grid2,.grid3{grid-template-columns:1fr}}
+  code{font-family:var(--mono);font-size:.86em;background:#0b0e13;border:1px solid var(--line);
+    padding:1px 6px;border-radius:5px;color:#cfe3ff}
+  pre{background:#0b0e13;border:1px solid var(--line);border-radius:10px;padding:16px;overflow:auto;
+    font-family:var(--mono);font-size:12.5px;line-height:1.55;color:#cfe0d0}
+  pre .c{color:#6b7787}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--accent);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  tr:hover td{background:#12171f}
+  ul,ol{margin:8px 0;padding-left:22px}
+  li{margin:4px 0}
+  .tag{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 7px;border-radius:5px;
+    border:1px solid var(--line);margin-right:5px}
+  .tag.client{background:#13202e;color:#7fb3ff;border-color:#264a66}
+  .tag.server{background:#1f1a12;color:#e8c06a;border-color:#574419}
+  .tag.new{background:#13251a;color:#5fd38a;border-color:#26543a}
+  .tag.edit{background:#251a25;color:#d98ad9;border-color:#54265a}
+  .flag{padding:14px 16px;border-radius:10px;margin:14px 0;border:1px solid}
+  .flag.q{background:#1a1410;border-color:#574419}
+  .flag.note{background:#0f1620;border-color:#264a66}
+  .flag.warn{background:#1c1410;border-color:#5a2626}
+  .flag b{display:block;margin-bottom:4px;font-size:13px;letter-spacing:.02em;text-transform:uppercase;font-family:var(--mono)}
+  .flag.q b{color:var(--warn)} .flag.note b{color:var(--accent2)} .flag.warn b{color:var(--bad)}
+  .ascii{font-family:var(--mono);font-size:12px;line-height:1.45;white-space:pre;color:#9fd6b4;
+    background:#0b0e13;border:1px solid var(--line);border-radius:10px;padding:18px;overflow:auto}
+  .steps{counter-reset:step;list-style:none;padding-left:0}
+  .steps>li{counter-increment:step;position:relative;padding:14px 14px 14px 56px;margin:10px 0;
+    background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .steps>li::before{content:counter(step);position:absolute;left:14px;top:14px;width:28px;height:28px;
+    border-radius:8px;background:var(--accent);color:#0b0e13;font-weight:700;font-family:var(--mono);
+    display:flex;align-items:center;justify-content:center;font-size:14px}
+  .steps .est{font-family:var(--mono);font-size:11px;color:var(--muted);float:right}
+  .phase{font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:.1em;text-transform:uppercase;
+    margin:24px 0 4px;border-top:1px solid var(--line);padding-top:18px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 0 0}
+  .check{color:var(--good)} .x{color:var(--bad)} .approx{color:var(--warn)}
+  footer{border-top:1px solid var(--line);padding-top:22px;color:var(--muted);font-size:13px}
+  .filetree{font-family:var(--mono);font-size:12.5px;line-height:1.7}
+  .filetree .d{color:var(--accent2)} .filetree .nw{color:var(--good)} .filetree .ed{color:var(--accent)}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+  <div class="kicker">Quran Video Pipeline · Implementation Plan · For Review</div>
+  <h1>In-App Interactive Audio Editor</h1>
+  <p class="sub">Replace the manual Audacity step (normalize, denoise, EQ, effects) with a browser-based
+  audio editor built into the QVP review UI — waveform display, live effect tuning, A/B preview, and a
+  one-click final render through the pipeline's existing 100%-local effects chain.</p>
+  <div class="meta">
+    <span class="pill">Status: DRAFT — awaiting your approval</span>
+    <span class="pill">Date: 2026-06-05</span>
+    <span class="pill">Branch: claude/audio-editing-recordings-YrAvR</span>
+    <span class="pill">No cloud APIs</span>
+  </div>
+</div></header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#goal">Goal</a>
+  <a href="#today">Today</a>
+  <a href="#arch">Architecture</a>
+  <a href="#mapping">Effect Mapping</a>
+  <a href="#noise">Noise Reduction</a>
+  <a href="#largefile">Large Files</a>
+  <a href="#ux">Editor UX</a>
+  <a href="#pipeline">Pipeline Integration</a>
+  <a href="#changes">File Changes</a>
+  <a href="#phases">Build Phases</a>
+  <a href="#testing">Testing</a>
+  <a href="#deps">Deps & Licensing</a>
+  <a href="#decisions">Decisions Needed</a>
+</div></nav>
+
+<div class="wrap">
+
+<section id="goal">
+  <h2><span class="n">01</span> Goal</h2>
+  <p class="lead">"I want to audio-edit the recordings so I can apply the audio effects I want, and replace
+  the step where the audio is first run through Audacity for normalizing, noise reduction, and effects."</p>
+  <p>Today you take a raw Taraweeh/Qiyam recording into Audacity, hand-tune denoise / EQ / normalize, export,
+  then feed that into QVP. This plan brings that work <em>inside</em> QVP as a new review checkpoint, so the whole
+  workflow is one local app: load recording → see the waveform → tune effects with instant preview → confirm
+  → the pipeline renders the polished audio and continues to transcription and video.</p>
+  <div class="grid3">
+    <div class="card"><h4>Visual</h4>Real waveform with zoom, scrub, and region selection — pick the exact span you want to audition.</div>
+    <div class="card"><h4>Interactive</h4>Sliders for every effect with live A/B preview, presets, undo/redo, and per-effect on/off.</div>
+    <div class="card"><h4>Faithful</h4>The final render uses the <em>same</em> pedalboard / noisereduce / pyloudnorm code as today — what you hear is what you ship.</div>
+  </div>
+</section>
+
+<section id="today">
+  <h2><span class="n">02</span> What Exists Today</h2>
+  <p>QVP already has a strong server-side effects engine — it's just <strong>batch-only and config-driven</strong>,
+  with no UI and no preview. The new editor wraps a live front-end around this existing engine; we are not rebuilding DSP.</p>
+  <div class="grid2">
+    <div class="card">
+      <h4>Backend (reuse as-is)</h4>
+      <ul>
+        <li><code>qvp/audio/effects.py</code> — per-effect processors: highpass, compressor, parametric EQ, reverb, limiter (all <strong>pedalboard</strong>), noise reduction (<strong>noisereduce</strong>).</li>
+        <li><code>qvp/audio/effects_chain.py</code> — <code>process_audio()</code> runs the ordered chain; <code>resolve_effects_config()</code> merges universal + reciter overrides; <code>extract_noise_profile()</code> already pulls a noise sample from the longest silence segment.</li>
+        <li><code>qvp/audio/normalize.py</code> — <strong>pyloudnorm</strong> LUFS loudness.</li>
+        <li>Invoked once as <strong>Stage 1.5</strong> in <code>pipeline.py</code> via <code>apply_effects(config, segments, audio)</code>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h4>UI (extend)</h4>
+      <ul>
+        <li><code>qvp/ui/webapp.py</code> — Flask server, REST + <strong>SSE</strong> (not websockets, despite the flask-socketio dep). Checkpoint routes: <code>/api/checkpoint/data</code>, <code>/api/checkpoint/submit</code>.</li>
+        <li><code>qvp/ui/pipeline_bridge.py</code> — <code>run_checkpoint(type, config, data, extra)</code> <strong>blocks the pipeline thread</strong> until the browser submits.</li>
+        <li><code>qvp/ui/static/app/</code> — React 18 via CDN + in-browser Babel, <strong>no build step</strong>. Screens in <code>ReviewScreens.jsx</code> (segments / ayahs / theme checkpoints).</li>
+        <li><strong>No audio playback anywhere in the UI today</strong> — this feature introduces it.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="flag note"><b>Key fit</b>The checkpoint plumbing, the SSE event bus, and the effects engine all already exist.
+  This feature is mostly <em>new wiring + one new screen</em>, not new infrastructure.</div>
+</section>
+
+<section id="arch">
+  <h2><span class="n">03</span> Proposed Architecture — Hybrid Preview</h2>
+  <p class="lead">The central design decision: how to preview effects fast enough to feel interactive while still
+  being faithful to the final render. Recommendation: a <strong>two-layer hybrid</strong>.</p>
+  <div class="grid2">
+    <div class="card">
+      <h4><span class="tag client">CLIENT</span> Layer 1 — instant, approximate</h4>
+      <p>A <strong>Web Audio API</strong> node graph in the browser mirrors the chain so dragging a slider updates
+      the sound in real time (sub-ms), with zero round-trips. Used for "feel": highpass, EQ, compressor, limiter,
+      a cosmetic reverb, and a loudness gain. <strong>Noise reduction is omitted here</strong> (no Web Audio equivalent).</p>
+    </div>
+    <div class="card">
+      <h4><span class="tag server">SERVER</span> Layer 2 — on-demand, exact</h4>
+      <p>A <strong>"Render preview (exact)"</strong> button sends the current params + the selected window
+      (10–20&nbsp;s) to Flask, which runs the <em>real</em> <code>process_audio()</code> on just that slice —
+      including noisereduce and true LUFS — and streams the clip back for honest A/B. This is the ground truth.</p>
+    </div>
+  </div>
+  <p>The user always gets immediate tactile feedback, plus a truthful preview on demand. Because the exact
+  preview and the final render call the <strong>identical Python function</strong> (just over a slice vs. the whole
+  file), the preview is a faithful excerpt of the final — that's the fidelity guarantee.</p>
+
+  <div class="ascii">  BROWSER  (React + wavesurfer.js v7, served locally by Flask)
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │  Waveform + regions + timeline   (peaks precomputed server-side)      │
+  │     ├─ region: [audition window]      ├─ region: [noise sample]       │
+  │                                                                        │
+  │  LAYER 1  Web Audio graph  (live · APPROXIMATE · sliders→AudioParam)  │
+  │   src → highpass → compressor → EQ×2 → reverb → limiter → gain → out  │
+  │         (noise reduction NOT representable client-side)               │
+  │                                                                        │
+  │  LAYER 2  "Render preview (exact)"  ── debounced POST(params, window) │
+  └───────────────────────────────────┬──────────────────────────────────┘
+                                       │  HTTP / SSE
+  FLASK  (qvp/ui/webapp.py)            ▼
+  ┌──────────────────────────────────────────────────────────────────────┐
+  │  /api/audio/peaks      → numpy-precomputed waveform peaks (JSON)      │
+  │  /api/audio/raw        → range-served WAV for scrubbing               │
+  │  /api/audio/preview    → process_audio(audio[a:b], cfg, noise)  ◀─┐   │
+  │                          cache[(window,params)] → stream clip      │   │
+  │  checkpoint submit     → final params handed back to pipeline      │   │
+  └───────────────────────────────────────────────────────────────────┼──┘
+                                       │  SAME code path ───────────────┘
+  PIPELINE  (Stage 1.5)                ▼
+        apply_effects() → process_audio(FULL audio, cfg, noise)
+                        → output/processed_audio.wav  → Stage 2 …</div>
+</section>
+
+<section id="mapping">
+  <h2><span class="n">04</span> Client Preview ↔ Backend Effect Mapping</h2>
+  <p>How each real effect is approximated in the browser for Layer 1, and where fidelity diverges (so the UI can
+  honestly label "approximate" vs "exact"). Verified against MDN Web Audio, pedalboard (JUCE), and noisereduce docs.</p>
+  <div class="legend">
+    <span><span class="check">●</span> close match</span>
+    <span><span class="approx">●</span> approximate (feel only)</span>
+    <span><span class="x">●</span> no client equivalent → server only</span>
+  </div>
+  <table>
+    <thead><tr><th>Backend effect</th><th>Web Audio node</th><th>Fidelity</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td>HighpassFilter</td><td><code>BiquadFilterNode{highpass}</code></td><td><span class="check">●</span> close</td><td>Default Q differs slightly from JUCE slope; tonally near-identical.</td></tr>
+      <tr><td>Parametric EQ (presence + warmth)</td><td><code>BiquadFilterNode{peaking}</code> ×2</td><td><span class="check">●</span> close</td><td>Best match — both RBJ peaking biquads; freq/gain(dB)/Q map 1:1.</td></tr>
+      <tr><td>Compressor</td><td><code>DynamicsCompressorNode</code></td><td><span class="approx">●</span> approx</td><td>Web Audio attack ≠ true time constant; soft knee by default (set knee≈0); no makeup gain (neither has JUCE). Good for feel.</td></tr>
+      <tr><td>Reverb (Freeverb)</td><td><code>ConvolverNode</code> + wet/dry gain</td><td><span class="approx">●</span> approx</td><td>Backend is algorithmic Freeverb, not convolution. Use a synthetic IR sized to room_size for "feel"; trust server for tone.</td></tr>
+      <tr><td>Limiter</td><td><code>DynamicsCompressorNode{ratio:20}</code></td><td><span class="approx">●</span> approx</td><td>No true brick-wall in Web Audio; safety stage, fidelity matters little.</td></tr>
+      <tr><td>Loudness (LUFS)</td><td><code>GainNode</code></td><td><span class="approx">●</span> approx</td><td>True BS.1770 integrated loudness isn't in Web Audio; apply a server-measured gain for preview, exact LUFS on final.</td></tr>
+      <tr><td>Noise reduction</td><td>— none —</td><td><span class="x">●</span> server only</td><td>Spectral gating (STFT per-band gate) has no Web Audio node. Previewed only via Layer 2.</td></tr>
+    </tbody>
+  </table>
+  <div class="flag note"><b>Honesty in the UI</b>The editor shows a small <em>"approximate — click Render preview for exact"</em>
+  badge whenever the live graph can't faithfully represent a setting (reverb tone, noise reduction, exact loudness).</div>
+</section>
+
+<section id="noise">
+  <h2><span class="n">05</span> Noise-Reduction Interactivity</h2>
+  <p>noisereduce works best with an explicit <strong>noise profile</strong> — a clip of just the ambient room tone.
+  The UX leans on infrastructure that already exists.</p>
+  <ol>
+    <li>On load, pre-seed a dedicated <strong>"noise sample" region</strong> (distinct color) over the longest silence
+      span — reusing the existing <code>extract_noise_profile()</code> logic and the Stage 1 silence segments.</li>
+    <li>The user can drag/resize that region to a cleaner spot of pure ambience.</li>
+    <li>Its <code>[start,end]</code> is sent to the server, sliced from the numpy array, and passed as
+      <code>y_noise=</code> to <code>reduce_noise()</code> — the current function signature already threads a
+      <code>noise_profile</code> through, so <strong>no backend change is needed for this</strong>.</li>
+    <li>The profile is cached per session; re-extracted only when the region moves.</li>
+  </ol>
+  <p>No client-side approximation is offered for denoise — it would be dishonest. Denoise is previewed exclusively
+  through the exact server render, which is the single strongest reason to keep Layer 2.</p>
+</section>
+
+<section id="largefile">
+  <h2><span class="n">06</span> Handling Long Recordings (30–90+ min)</h2>
+  <p>We must never ship 90 minutes of PCM to the browser just to draw a waveform. Two separate concerns:</p>
+  <div class="grid2">
+    <div class="card"><h4>Waveform display</h4>
+      <p><strong>Precompute peaks server-side with numpy</strong> (no new dependency): load via pydub/soundfile,
+      bucket into ~1–2k min/max points, emit JSON. Hand wavesurfer the peaks + duration so it draws instantly in
+      "streaming" mode and only fetches audio for playback. Higher-resolution peaks generated per zoom level on demand.</p>
+    </div>
+    <div class="card"><h4>Playback audio</h4>
+      <p>Serve the WAV over HTTP with <strong>range-request support</strong> (<code>Accept-Ranges: bytes</code> via
+      Flask <code>send_file</code>) so only the played portion is fetched. Optionally a downsampled/Opus proxy for
+      smooth scrubbing, with the original reserved for the final render.</p>
+    </div>
+  </div>
+  <div class="flag note"><b>Why not the BBC <code>audiowaveform</code> tool?</b>It's excellent but adds a C++ binary to
+  the installer. numpy peaks keep the install footprint unchanged. We can add <code>audiowaveform</code> later if
+  cheap multi-resolution zoom becomes a priority.</div>
+</section>
+
+<section id="ux">
+  <h2><span class="n">07</span> Editor Screen — UX</h2>
+  <p>A new full-width review screen (<code>ReviewAudioEditorScreen</code>), styled to match the existing dark UI.</p>
+  <div class="ascii">┌─ Audio Editor ───────────────────────────────  [Reset] [Undo] [Redo] ─┐
+  │  ╭──────────────────────────────────────────────────────────────────╮ │
+  │  │  ▁▂▅▇█▇▅▂▁  waveform  ▁▃▆█▆▃▁▂▄▆▄▂  [══ audition ══]  ▁▂▃▂▁       │ │
+  │  │            timeline 00:00 ──────────────── 01:12:40   [noise▒▒]   │ │
+  │  ╰──────────────────────────────────────────────────────────────────╯ │
+  │   ▶ Play   ◐ A/B: [Original ⇄ Processed]   ⟳ Render preview (exact)   │
+  ├───────────────────────────────────────────────────────────────────────┤
+  │  Preset: [ Universal ▾ ]  · save as reciter…    badge: ⚠ approximate  │
+  ├──────────────────────────┬────────────────────────────────────────────┤
+  │ ☑ Noise reduction        │  prop_decrease ●──────  0.80   stationary ☑ │
+  │                          │  [ Set noise sample region ]                │
+  │ ☑ High-pass              │  cutoff ●──── 80 Hz                          │
+  │ ☑ Compressor             │  thr -20  ratio 3.0  atk 10ms  rel 100ms    │
+  │ ☑ EQ — presence          │  3000 Hz  +2.0 dB   Q 1.0                    │
+  │ ☑ EQ — warmth            │  250 Hz   +1.5 dB   Q 1.0                    │
+  │ ☑ Reverb                 │  room 0.30  wet 0.15  dry 0.85   ⚠approx     │
+  │ ☑ Limiter                │  threshold -1.0 dB                          │
+  │ ☑ Loudness               │  target -16 LUFS    (measured: -21.3)        │
+  └──────────────────────────┴────────────────────────────────────────────┘
+            [ Skip effects ]              [ Confirm & render full audio → ]</div>
+  <h4>Controls map 1:1 to <code>config.audio_effects.universal</code></h4>
+  <ul>
+    <li><strong>Per-effect enable toggles</strong> — the chain already honors <code>enabled</code>.</li>
+    <li><strong>Presets</strong> — existing reciter profiles become named presets; "save as reciter…" writes a tuned set back to <code>config.yaml → audio_effects.reciters</code>.</li>
+    <li><strong>Undo/redo</strong> — params history stack. <strong>A/B</strong> — toggle Original ⇄ Processed (or two snapshots) on the same window using cached renders for instant switch.</li>
+    <li><strong>Confirm</strong> → submit final params to the pipeline. <strong>Skip</strong> → bypass effects entirely.</li>
+  </ul>
+</section>
+
+<section id="pipeline">
+  <h2><span class="n">08</span> Pipeline Integration</h2>
+  <p>A new checkpoint type <code>"audio_editor"</code> slots between <strong>Stage 1 (silence)</strong> and
+  <strong>Stage 1.5 (apply_effects)</strong>. Stage 1 gives us the silence regions to seed the noise sample; the
+  editor returns the finalized params; Stage 1.5 renders the full file with them.</p>
+  <pre><span class="c"># pipeline.py — new flow (v1 path ~line 159–167; mirror in v2 ~line 465)</span>
+segments = detect_silence(config, audio=raw_audio)        <span class="c"># Stage 1 (exists)</span>
+
+<span class="c"># ── NEW: Checkpoint 1.5 — interactive audio editor ──</span>
+review_mode, _ = get_review_config(config)
+if review_mode == "skip":
+    pass                                                  <span class="c"># use config params as-is</span>
+elif review_mode in ("auto",):
+    pass                                                  <span class="c"># no confidence concept for audio → use config</span>
+else:                                                     <span class="c"># "always"/"block": open the editor</span>
+    edited = run_checkpoint("audio_editor", config, _effects_summary(config), segments)
+    config["audio_effects"]["universal"] = edited["effects"]
+    config["_noise_region"] = edited.get("noise_region")
+
+processed_audio, processed_audio_path = apply_effects(    <span class="c"># Stage 1.5 (exists, unchanged API)</span>
+    config, segments, audio=raw_audio)</pre>
+  <ul>
+    <li><strong>Resumability preserved</strong> — the chosen params are written into the saved config / a small
+    <code>audio_effects.json</code> checkpoint, so <code>--stage</code> resume still works.</li>
+    <li><strong>review.mode respected</strong> — <code>always</code> opens the editor; <code>skip</code>/<code>auto</code>
+    use config params (audio has no confidence score to auto-judge). <em>(See Decision D2.)</em></li>
+    <li>During the editor session, <code>/api/audio/preview</code> calls <code>process_audio()</code> on the selected
+    window so previews are literally the production chain.</li>
+  </ul>
+</section>
+
+<section id="changes">
+  <h2><span class="n">09</span> File-by-File Changes</h2>
+  <div class="card filetree">
+<span class="d">qvp/audio/</span>
+  <span class="nw">peaks.py</span>            <span class="tag new">NEW</span> numpy waveform-peak precompute (bucketed min/max → JSON)
+  <span class="ed">effects_chain.py</span>   <span class="tag edit">EDIT</span> tiny helper to render a window slice + honor a noise region
+<span class="d">qvp/ui/</span>
+  <span class="ed">webapp.py</span>          <span class="tag edit">EDIT</span> routes: /api/audio/peaks, /api/audio/raw (range), /api/audio/preview
+  <span class="ed">pipeline_bridge.py</span> <span class="tag edit">EDIT</span> recognize "audio_editor" checkpoint type (mostly type plumbing)
+  <span class="ed">auto_review.py</span>     <span class="tag edit">EDIT</span> audio editor review-mode handling (always / skip / auto)
+<span class="d">qvp/ui/static/app/</span>
+  <span class="ed">index.html</span>         <span class="tag edit">EDIT</span> add vendored wavesurfer.js v7 + plugins script tags
+  <span class="ed">components/ReviewScreens.jsx</span>  <span class="tag edit">EDIT</span> + ReviewAudioEditorScreen component
+  <span class="ed">components/ProcessingScreen.jsx</span> <span class="tag edit">EDIT</span> add stage + checkpoint route mapping
+  <span class="nw">static/vendor/wavesurfer/</span>  <span class="tag new">NEW</span> vendored JS (offline-safe, BSD-3)
+  <span class="nw">static/app/components/audioGraph.js</span> <span class="tag new">NEW</span> Web Audio Layer-1 node graph + slider bindings
+<span class="d">pipeline.py</span>            <span class="tag edit">EDIT</span> insert "audio_editor" checkpoint before Stage 1.5 (v1 + v2 paths)
+<span class="d">config.example.yaml</span>   <span class="tag edit">EDIT</span> document Q params + noise-region option (schema already mostly there)
+<span class="d">tests/</span>
+  <span class="nw">test_peaks.py</span>       <span class="tag new">NEW</span> peak bucketing correctness
+  <span class="nw">test_audio_preview.py</span> <span class="tag new">NEW</span> windowed render == slice of full render (fidelity)
+<span class="d">orchestration/TODO.md</span> <span class="tag edit">EDIT</span> track the build phases below
+  </div>
+  <div class="flag note"><b>Backend DSP untouched</b>No changes to <code>effects.py</code> or <code>normalize.py</code> — the
+  DSP is already correct. We only add I/O around it (peaks, windowed render, routes, screen).</div>
+</section>
+
+<section id="phases">
+  <h2><span class="n">10</span> Build Phases</h2>
+  <p>Sequenced so each phase is independently verifiable. Estimates are rough relative sizing, not calendar time.</p>
+
+  <div class="phase">Phase A · Backend foundations</div>
+  <ol class="steps">
+    <li><span class="est">~S</span><strong>Waveform peaks.</strong> <code>qvp/audio/peaks.py</code> + <code>/api/audio/peaks</code> + range-served <code>/api/audio/raw</code>. Unit-test bucketing.</li>
+    <li><span class="est">~S</span><strong>Windowed exact preview.</strong> <code>/api/audio/preview</code> → <code>process_audio(audio[a:b], cfg, noise)</code>, debounce-friendly, latest-wins, cache by (window,params). Fidelity test vs. full render.</li>
+  </ol>
+
+  <div class="phase">Phase B · Editor front-end</div>
+  <ol class="steps">
+    <li><span class="est">~M</span><strong>Vendor wavesurfer.js</strong> + plugins locally; render the waveform from precomputed peaks with playback, timeline, zoom.</li>
+    <li><span class="est">~M</span><strong>Layer 1 Web Audio graph</strong> (<code>audioGraph.js</code>): live nodes + slider→AudioParam bindings for the approximable effects; "approximate" badges.</li>
+    <li><span class="est">~M</span><strong>Control surface</strong>: <code>ReviewAudioEditorScreen</code> with all sliders/toggles, presets, undo/redo, A/B, "Render preview (exact)" wired to Phase A.</li>
+    <li><span class="est">~S</span><strong>Noise-sample region</strong>: pre-seed from silence, draggable, fed to the preview/render as <code>y_noise</code>.</li>
+  </ol>
+
+  <div class="phase">Phase C · Pipeline wiring</div>
+  <ol class="steps">
+    <li><span class="est">~S</span><strong>New checkpoint</strong> <code>"audio_editor"</code> in <code>pipeline_bridge.py</code> + <code>pipeline.py</code> (v1 &amp; v2), respecting review.mode, writing <code>audio_effects.json</code> for resume.</li>
+    <li><span class="est">~S</span><strong>Confirm → final render</strong>: submitted params flow into Stage 1.5; "save as reciter" persists to config.</li>
+    <li><span class="est">~S</span><strong>Processing screen</strong> stage + route mapping so the editor opens automatically on the SSE checkpoint event.</li>
+  </ol>
+
+  <div class="phase">Phase D · Polish &amp; ship</div>
+  <ol class="steps">
+    <li><span class="est">~S</span><strong>Presets</strong> from reciter profiles; LUFS measured-readout; loudness gain seed for Layer 1.</li>
+    <li><span class="est">~S</span><strong>Docs</strong>: update CLAUDE.md architecture + config comments; remove Audacity from the workflow notes.</li>
+    <li><span class="est">~S</span><strong>Tests + manual run</strong> on a real recording end-to-end; verify resume.</li>
+  </ol>
+</section>
+
+<section id="testing">
+  <h2><span class="n">11</span> Testing</h2>
+  <ul>
+    <li><strong>Fidelity (most important):</strong> assert a windowed preview render equals the corresponding slice of a full render for the same params + noise profile (modulo the documented LUFS whole-file caveat). This proves "what you preview is what you ship."</li>
+    <li><strong>Peaks:</strong> bucketing returns correct length/min/max for known signals; handles mono + stereo, short + long.</li>
+    <li><strong>Range serving:</strong> <code>/api/audio/raw</code> honors byte ranges (<code>206 Partial Content</code>).</li>
+    <li><strong>Checkpoint:</strong> editor submit unblocks the pipeline thread; <code>review.mode: skip</code> bypasses it; resume via <code>--stage</code> uses saved params.</li>
+    <li><strong>Manual:</strong> full run on a real 60–90 min recording — load time, scrub smoothness, A/B latency, final render correctness.</li>
+  </ul>
+</section>
+
+<section id="deps">
+  <h2><span class="n">12</span> Dependencies &amp; Licensing</h2>
+  <div class="grid2">
+    <div class="card"><h4>Python — none new</h4>
+      <p>pedalboard, noisereduce, pyloudnorm, pydub, soundfile, numpy, flask are <strong>all already in
+      <code>requirements.txt</code></strong>. The feature adds no Python dependency.</p>
+    </div>
+    <div class="card"><h4>Front-end — one, vendored</h4>
+      <p><strong>wavesurfer.js v7.8.x</strong> (waveform/regions/timeline/playback). Code is <strong>BSD-3-Clause</strong>
+      — safe to vendor into <code>static/vendor/</code> so the app stays 100% offline. No npm/build step (matches the
+      existing CDN+Babel approach).</p>
+    </div>
+  </div>
+  <div class="flag note"><b>Reference, don't copy</b>AudioMass is the best open-source study reference for Web Audio
+  graphs and in-browser LUFS — but it's <strong>AGPL-3.0</strong>, so we read it for ideas only and write our own.</div>
+</section>
+
+<section id="decisions">
+  <h2><span class="n">13</span> Decisions I Need From You</h2>
+  <div class="flag q"><b>D1 · Preview fidelity</b>Go with the recommended <strong>hybrid</strong> (instant client preview +
+  exact server window)? Or simpler <strong>server-only</strong> preview (always exact, slightly less snappy while
+  dragging), or <strong>client-only</strong> (snappy but can't preview noise reduction)? <em>Recommendation: hybrid.</em></div>
+  <div class="flag q"><b>D2 · Default review.mode for the editor</b>Should the editor open <strong>every run</strong> (mode
+  <code>always</code>), or only when you opt in, defaulting to config params otherwise? Audio has no confidence score,
+  so <code>auto</code> can't auto-judge it. <em>Recommendation: opens on <code>always</code>; <code>skip</code>/<code>auto</code> use config.</em></div>
+  <div class="flag q"><b>D3 · Waveform peaks source</b><strong>numpy</strong> (zero new install, recommended) vs. BBC
+  <strong>audiowaveform</strong> binary (cheaper multi-res zoom, adds a binary to the installer)? <em>Recommendation: numpy now.</em></div>
+  <div class="flag q"><b>D4 · Replace vs. add</b>Should this fully <strong>replace</strong> the batch config-only Stage 1.5
+  (editor becomes the front door), or live <strong>alongside</strong> it (batch still available headless for
+  scripted runs)? <em>Recommendation: alongside — editor is the interactive front-end to the same engine, batch stays for automation.</em></div>
+  <div class="flag q"><b>D5 · Scope of effects</b>Keep the current effect set (denoise, HPF, comp, EQ×2, reverb, limiter,
+  loudness), or also add anything Audacity gave you that's missing — e.g. <strong>de-click / de-ess</strong>, manual
+  <strong>gain envelope</strong>, <strong>trim/silence editing</strong>? <em>Tell me if your Audacity routine used anything beyond the current set.</em></div>
+</section>
+
+<footer>
+  <p><strong>Next step:</strong> review the decisions above and tell me which way to go on each (or just "looks good,
+  proceed with recommendations"). On approval I'll add the phases to <code>orchestration/TODO.md</code> and begin with
+  Phase A. Nothing has been implemented yet — this document is the plan only.</p>
+  <p style="margin-top:10px;color:#6b7787">Research conducted with parallel agents · QVP architecture map + browser-audio-editing solution survey · 2026-06-05</p>
+</footer>
+
+</div>
+</body>
+</html>
