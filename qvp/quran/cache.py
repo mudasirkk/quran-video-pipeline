@@ -25,8 +25,7 @@ logger = logging.getLogger(__name__)
 
 # Cache lives next to this file, in data/
 _DATA_DIR = os.environ.get(
-    "QVP_QURAN_DATA_DIR",
-    os.path.join(os.path.dirname(__file__), "data")
+    "QVP_QURAN_DATA_DIR", os.path.join(os.path.dirname(__file__), "data")
 )
 
 
@@ -61,7 +60,7 @@ def load_cache(cache_key: str) -> dict | None:
     if not os.path.isfile(path):
         return None
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (json.JSONDecodeError, OSError) as exc:
         logger.warning("Corrupt cache file %s: %s", path, exc)

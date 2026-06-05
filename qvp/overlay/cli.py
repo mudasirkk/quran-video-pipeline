@@ -22,22 +22,37 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="qvp overlay",
         description="Turn a prayer recording into a transparent, "
-                    "recitation-only ayah overlay.",
+        "recitation-only ayah overlay.",
     )
     p.add_argument("audio", nargs="?", help="input prayer recording")
-    p.add_argument("-o", "--out", default="overlay.mov",
-                   help="output overlay file (.mov ProRes4444 / .webm VP9)")
-    p.add_argument("--out-dir", default="output",
-                   help="directory for checkpoints & intermediate files")
+    p.add_argument(
+        "-o",
+        "--out",
+        default="overlay.mov",
+        help="output overlay file (.mov ProRes4444 / .webm VP9)",
+    )
+    p.add_argument(
+        "--out-dir",
+        default="output",
+        help="directory for checkpoints & intermediate files",
+    )
     p.add_argument("--fps", type=int, default=30)
-    p.add_argument("--webm", action="store_true",
-                   help="shortcut: write a .webm (VP9 alpha) instead of .mov")
-    p.add_argument("--no-translation", action="store_true",
-                   help="hide the translation line")
-    p.add_argument("--word-stream",
-                   help="use an existing word_stream.json (skip transcription)")
-    p.add_argument("--no-encode", action="store_true",
-                   help="stop after detection; write checkpoints only (no ffmpeg)")
+    p.add_argument(
+        "--webm",
+        action="store_true",
+        help="shortcut: write a .webm (VP9 alpha) instead of .mov",
+    )
+    p.add_argument(
+        "--no-translation", action="store_true", help="hide the translation line"
+    )
+    p.add_argument(
+        "--word-stream", help="use an existing word_stream.json (skip transcription)"
+    )
+    p.add_argument(
+        "--no-encode",
+        action="store_true",
+        help="stop after detection; write checkpoints only (no ffmpeg)",
+    )
     args = p.parse_args(argv)
 
     if not args.audio and not args.word_stream:

@@ -11,6 +11,8 @@ this module is cheap to import.
 
 from __future__ import annotations
 
+import contextlib
+
 _nvidia_dirs_registered = False
 
 
@@ -41,12 +43,12 @@ def _register_nvidia_dll_dirs() -> None:
             bin_dir = os.path.join(nvidia_root, lib_name, "bin")
             if os.path.isdir(bin_dir):
                 if bin_dir not in os.environ.get("PATH", ""):
-                    os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
+                    os.environ["PATH"] = (
+                        bin_dir + os.pathsep + os.environ.get("PATH", "")
+                    )
                     added.append(bin_dir)
-                try:
+                with contextlib.suppress(OSError):
                     os.add_dll_directory(bin_dir)
-                except OSError:
-                    pass
 
     if added:
         print(f"  Registered {len(added)} NVIDIA DLL directories")
@@ -56,6 +58,7 @@ def _detect_cuda_device() -> str:
     """Return ``"cuda"`` if available (preferring CTranslate2's check), else ``"cpu"``."""
     try:
         import ctranslate2
+
         ctranslate2.get_supported_compute_types("cuda")
         return "cuda"
     except Exception:
@@ -63,6 +66,7 @@ def _detect_cuda_device() -> str:
 
     try:
         import torch
+
         if torch.cuda.is_available():
             return "cuda"
     except ImportError:
@@ -79,6 +83,7 @@ def _ct2_cache_root():
     """
     import os
     from pathlib import Path
+
     hf_home = os.environ.get("HF_HOME", "")
     if hf_home:
         return Path(hf_home) / "ct2"
@@ -124,6 +129,7 @@ def _ensure_ct2_model(repo_id: str, *, quantization: str = "int8"):
     if not (ct2_path / "tokenizer.json").exists():
         try:
             from transformers import WhisperTokenizer
+
             hf_tok = WhisperTokenizer.from_pretrained(repo_id)
             hf_tok.backend_tokenizer.save(str(ct2_path / "tokenizer.json"))
             print("  Generated tokenizer.json from HF tokenizer.")
@@ -161,12 +167,15 @@ def load_model(config: dict):
 
     # Local CT2 directory — trust the user and load directly.
     if Path(model_name).is_dir() and (Path(model_name) / "model.bin").exists():
-        print(f"  Loading Whisper model (local CT2): {model_name} "
-              f"(device={device}, compute={compute_type})")
+        print(
+            f"  Loading Whisper model (local CT2): {model_name} "
+            f"(device={device}, compute={compute_type})"
+        )
         return WhisperModel(model_name, device=device, compute_type=compute_type)
 
     # HF repo id — convert to CT2 (cached) and load.
     ct2_path = _ensure_ct2_model(model_name, quantization="int8")
-    print(f"  Loading Whisper model: {ct2_path} "
-          f"(device={device}, compute={compute_type})")
+    print(
+        f"  Loading Whisper model: {ct2_path} (device={device}, compute={compute_type})"
+    )
     return WhisperModel(str(ct2_path), device=device, compute_type=compute_type)

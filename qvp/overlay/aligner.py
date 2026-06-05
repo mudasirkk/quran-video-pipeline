@@ -23,10 +23,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from qvp.quran.text_utils import normalize_arabic
 from qvp.overlay.corpus import Corpus, load_corpus
 from qvp.overlay.spans import AyahSpan, Word
-
+from qvp.quran.text_utils import normalize_arabic
 
 # ---- Tunables ----------------------------------------------------------
 
@@ -102,6 +101,7 @@ def align_stream(
 
 # ---- Tokenization & segmentation --------------------------------------
 
+
 def _tokenize(word_stream) -> list[_Tok]:
     """Flatten Whisper words into normalized tokens carrying their timing.
 
@@ -127,7 +127,7 @@ def _split_on_gaps(toks: list[_Tok], gap_split_s: float) -> list[list[_Tok]]:
     gap_ms = gap_split_s * 1000
     segments: list[list[_Tok]] = []
     current = [toks[0]]
-    for prev, cur in zip(toks, toks[1:]):
+    for prev, cur in zip(toks, toks[1:], strict=False):
         if cur.start_ms - prev.end_ms > gap_ms:
             segments.append(current)
             current = [cur]
@@ -138,6 +138,7 @@ def _split_on_gaps(toks: list[_Tok], gap_split_s: float) -> list[list[_Tok]]:
 
 
 # ---- Per-segment alignment --------------------------------------------
+
 
 def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
     """Locate every contiguous corpus region inside one transcript segment.
@@ -181,7 +182,7 @@ def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         stack.append((lo + a_hi + 1, hi))
 
     spans.sort(key=lambda s: s.start_ms)
-    for prev, cur in zip(spans, spans[1:]):
+    for prev, cur in zip(spans, spans[1:], strict=False):
         if cur.start_ms < prev.end_ms:
             cur.start_ms = prev.end_ms
     return spans
@@ -226,9 +227,7 @@ def _seed_window(seg: list[_Tok], corpus: Corpus) -> tuple[int, int] | None:
     return lo, hi
 
 
-def _dominant_diagonal_anchors(
-    anchors: list[tuple[int, int]]
-) -> list[tuple[int, int]]:
+def _dominant_diagonal_anchors(anchors: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Return the anchors lying on the densest diagonal band.
 
     Groups anchors by ``round((cj - ti) / DIAGONAL_BAND)`` and returns the
@@ -251,17 +250,15 @@ def _dominant_diagonal_anchors(
     return chosen
 
 
-def _smith_waterman(
-    seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int
-):
+def _smith_waterman(seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int):
     """Local alignment of a transcript segment to a corpus window.
 
     Returns a list of aligned ``(t_index, corpus_index)`` pairs (either may
     be ``None`` for a gap), covering only the locally optimal region.
     """
-    a = [t.norm for t in seg]                    # transcript
+    a = [t.norm for t in seg]  # transcript
     b_tokens = corpus_tokens[c_lo:c_hi]
-    b = [t.norm for t in b_tokens]               # corpus window
+    b = [t.norm for t in b_tokens]  # corpus window
     m, n = len(a), len(b)
     if m == 0 or n == 0:
         return []
@@ -328,8 +325,13 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         key = (tok.surah, tok.ayah)
         if key != cur_key:
             groups.append(
-                {"surah": tok.surah, "ayah": tok.ayah,
-                 "matched": set(), "starts": [], "ends": []}
+                {
+                    "surah": tok.surah,
+                    "ayah": tok.ayah,
+                    "matched": set(),
+                    "starts": [],
+                    "ends": [],
+                }
             )
             cur_key = key
         g = groups[-1]
@@ -364,7 +366,7 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
 
     # Enforce monotonic, non-overlapping timing (defensive against jitter).
     spans.sort(key=lambda s: s.start_ms)
-    for prev, cur in zip(spans, spans[1:]):
+    for prev, cur in zip(spans, spans[1:], strict=False):
         if cur.start_ms < prev.end_ms:
             cur.start_ms = prev.end_ms
     return spans

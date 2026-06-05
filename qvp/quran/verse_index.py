@@ -22,7 +22,7 @@ Usage::
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from qvp.quran.api import get_ayah, get_ayah_count, get_surah_ayahs
 from qvp.quran.text_utils import normalize_arabic
@@ -40,6 +40,7 @@ MIN_NGRAM_OVERLAP = 0.15
 @dataclass
 class VerseEntry:
     """A single verse in the pre-computed index."""
+
     surah: int
     ayah: int
     raw_text: str
@@ -72,7 +73,11 @@ class VerseIndex:
 
             for ayah_num in range(1, ayah_count + 1):
                 # ayah_texts is 0-indexed
-                raw_text = ayah_texts[ayah_num - 1] if ayah_num <= len(ayah_texts) else get_ayah(surah_num, ayah_num)
+                raw_text = (
+                    ayah_texts[ayah_num - 1]
+                    if ayah_num <= len(ayah_texts)
+                    else get_ayah(surah_num, ayah_num)
+                )
                 norm_text = normalize_arabic(raw_text)
 
                 entry = VerseEntry(
@@ -156,7 +161,10 @@ class VerseIndex:
         for verse_idx, count in overlap_counts.items():
             if count < min_overlap:
                 continue
-            if surah_filter is not None and self.verses[verse_idx].surah != surah_filter:
+            if (
+                surah_filter is not None
+                and self.verses[verse_idx].surah != surah_filter
+            ):
                 continue
             candidates.append((verse_idx, count))
 
@@ -185,7 +193,8 @@ class VerseIndex:
             List of VerseEntry objects in the range.
         """
         return [
-            entry for entry in self._by_surah.get(surah_num, [])
+            entry
+            for entry in self._by_surah.get(surah_num, [])
             if start_ayah <= entry.ayah <= end_ayah
         ]
 
@@ -196,7 +205,7 @@ def _extract_ngrams(text: str, n: int = 3) -> set[str]:
     compact = text.replace(" ", "")
     if len(compact) < n:
         return {compact} if compact else set()
-    return {compact[i:i + n] for i in range(len(compact) - n + 1)}
+    return {compact[i : i + n] for i in range(len(compact) - n + 1)}
 
 
 # ── Singleton instance ─────────────────────────────────────────────────

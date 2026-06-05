@@ -45,6 +45,7 @@ def transcribe(audio_path: str, out_dir: str, config: dict | None = None) -> lis
     cfg.setdefault("input_audio", audio_path)
     cfg.setdefault("output", {})["directory"] = out_dir
     from qvp.transcribe.full_transcriber import transcribe_full
+
     return transcribe_full(cfg, audio_path=audio_path)
 
 
@@ -121,6 +122,7 @@ def run_overlay(
 
     # 5. Trim the recitation audio to match the montage, then encode.
     from qvp.overlay.encode import encode_overlay
+
     rec_audio = os.path.join(out_dir, "recitation_audio.m4a")
     try:
         cut_audio_montage(audio_path, runs, rec_audio)

@@ -17,9 +17,8 @@ import os
 import shutil
 import subprocess
 
-from qvp.overlay.render import RenderOptions, render_ayah_frame, frame_bytes
-from qvp.overlay.spans import AyahSpan, RecitationRun
-
+from qvp.overlay.render import RenderOptions, frame_bytes, render_ayah_frame
+from qvp.overlay.spans import RecitationRun
 
 # ---- ffmpeg command building (pure, unit-testable) --------------------
 
@@ -54,13 +53,23 @@ def build_ffmpeg_cmd(
     if ext not in CODECS:
         raise ValueError(
             f"Unsupported alpha container '.{ext}'. Use one of: "
-            + ", ".join(f'.{e}' for e in CODECS)
+            + ", ".join(f".{e}" for e in CODECS)
         )
 
-    cmd = [ffmpeg, "-y",
-           "-f", "rawvideo", "-pix_fmt", "rgba",
-           "-s", f"{width}x{height}", "-r", str(fps),
-           "-i", "-"]
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgba",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+    ]
     if audio_path:
         cmd += ["-i", audio_path, "-c:a", "aac", "-b:a", "192k", "-shortest"]
     cmd += CODECS[ext]
@@ -70,8 +79,13 @@ def build_ffmpeg_cmd(
 
 # ---- Frame generation for a montage -----------------------------------
 
-def iter_run_frames(run: RecitationRun, fps: int, opts: RenderOptions,
-                    translations: dict[str, str] | None = None):
+
+def iter_run_frames(
+    run: RecitationRun,
+    fps: int,
+    opts: RenderOptions,
+    translations: dict[str, str] | None = None,
+):
     """Yield RGBA frame bytes for one run, time-collapsed to start at 0.
 
     The run's absolute timeline is shifted so the montage is gap-free: a
@@ -93,6 +107,7 @@ def iter_run_frames(run: RecitationRun, fps: int, opts: RenderOptions,
 
 
 # ---- Driving ffmpeg ----------------------------------------------------
+
 
 def check_ffmpeg(ffmpeg: str = "ffmpeg") -> str:
     """Return the resolved ffmpeg path or raise FileNotFoundError."""
@@ -125,8 +140,9 @@ def encode_overlay(
     """
     opts = opts or RenderOptions()
     check_ffmpeg(ffmpeg)
-    cmd = build_ffmpeg_cmd(out_path, opts.width, opts.height, fps,
-                           audio_path, ffmpeg=ffmpeg)
+    cmd = build_ffmpeg_cmd(
+        out_path, opts.width, opts.height, fps, audio_path, ffmpeg=ffmpeg
+    )
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     assert proc.stdin is not None
     try:

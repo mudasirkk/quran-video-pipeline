@@ -13,7 +13,7 @@ checkpoint and be re-run independently.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 
 
 @dataclass
@@ -40,7 +40,7 @@ class Word:
         return int(round(self.end * 1000))
 
     @classmethod
-    def from_stream(cls, d: dict) -> "Word":
+    def from_stream(cls, d: dict) -> Word:
         """Build from a ``full_transcriber`` word dict.
 
         Accepts both the canonical ``{text,start,end,probability}`` shape and
@@ -70,9 +70,9 @@ class AyahSpan:
     start_ms: int
     end_ms: int
     confidence: float = 0.0
-    word_count: int = 0          # canonical words in this ayah
-    matched_words: int = 0       # how many were matched in the audio
-    text: str = ""               # canonical Arabic (for rendering)
+    word_count: int = 0  # canonical words in this ayah
+    matched_words: int = 0  # how many were matched in the audio
+    text: str = ""  # canonical Arabic (for rendering)
 
     @property
     def duration_ms(self) -> int:

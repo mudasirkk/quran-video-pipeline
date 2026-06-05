@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from qvp.overlay.spans import AyahSpan, RecitationRun
 
-
 # Spans separated by less than this are kept in the same run (no cut).
 DEFAULT_MAX_GAP_MS = 400
 
@@ -53,8 +52,7 @@ def assign_rakats(runs: list[RecitationRun]) -> None:
         run.rakat = max(1, rakat)
 
 
-def cut_audio_montage(input_audio: str, runs: list[RecitationRun],
-                      out_path: str):
+def cut_audio_montage(input_audio: str, runs: list[RecitationRun], out_path: str):
     """Concatenate the audio of all runs into one montage track.
 
     Uses pydub (ffmpeg under the hood).  The result lines up 1:1 with the
@@ -67,7 +65,7 @@ def cut_audio_montage(input_audio: str, runs: list[RecitationRun],
     src = AudioSegment.from_file(input_audio)
     montage = AudioSegment.empty()
     for run in runs:
-        montage += src[run.start_ms:run.end_ms]
+        montage += src[run.start_ms : run.end_ms]
     fmt = out_path.rsplit(".", 1)[-1]
     montage.export(out_path, format=fmt)
     return out_path

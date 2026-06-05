@@ -8,15 +8,16 @@ import json
 
 import pytest
 
-from qvp.overlay.spans import AyahSpan, RecitationRun, build_edl
-from qvp.overlay.render import RenderOptions, render_ayah_frame
 from qvp.overlay.encode import build_ffmpeg_cmd
-from qvp.overlay.montage import merge_spans_into_runs, assign_rakats
+from qvp.overlay.montage import assign_rakats, merge_spans_into_runs
+from qvp.overlay.render import RenderOptions, render_ayah_frame
+from qvp.overlay.spans import AyahSpan, build_edl
 
 
 def _span(surah, ayah, a, b, text="نص"):
-    return AyahSpan(surah, ayah, a, b, confidence=0.9, word_count=2,
-                    matched_words=2, text=text)
+    return AyahSpan(
+        surah, ayah, a, b, confidence=0.9, word_count=2, matched_words=2, text=text
+    )
 
 
 def test_frame_is_transparent_rgba():
@@ -29,8 +30,7 @@ def test_frame_is_transparent_rgba():
     assert img.getpixel((0, 0))[3] == 0
     assert img.getpixel((639, 359))[3] == 0
     # Something was drawn somewhere (alpha > 0 in the band of pixels).
-    alpha_max = max(img.getpixel((x, 180))[3]
-                    for x in range(0, 640, 8))
+    alpha_max = max(img.getpixel((x, 180))[3] for x in range(0, 640, 8))
     assert alpha_max > 0
     # Translation line below center is actually rendered (regression guard:
     # fractional alpha must not floor to 0).
@@ -69,8 +69,8 @@ def test_build_ffmpeg_cmd_rejects_bad_container():
 def test_merge_runs_and_gaps():
     spans = [
         _span(1, 1, 0, 1000),
-        _span(1, 2, 1200, 2000),       # 200ms gap → same run
-        _span(112, 1, 60000, 61000),   # huge gap → new run
+        _span(1, 2, 1200, 2000),  # 200ms gap → same run
+        _span(112, 1, 60000, 61000),  # huge gap → new run
     ]
     runs = merge_spans_into_runs(spans, max_gap_ms=400)
     assert len(runs) == 2
@@ -80,11 +80,19 @@ def test_merge_runs_and_gaps():
 
 
 def test_assign_rakats_on_fatiha():
-    runs = merge_spans_into_runs([
-        _span(1, 1, 0, 1000), _span(1, 2, 1100, 2000),
-    ], max_gap_ms=400) + merge_spans_into_runs([
-        _span(1, 1, 60000, 61000), _span(2, 255, 61100, 62000),
-    ], max_gap_ms=400)
+    runs = merge_spans_into_runs(
+        [
+            _span(1, 1, 0, 1000),
+            _span(1, 2, 1100, 2000),
+        ],
+        max_gap_ms=400,
+    ) + merge_spans_into_runs(
+        [
+            _span(1, 1, 60000, 61000),
+            _span(2, 255, 61100, 62000),
+        ],
+        max_gap_ms=400,
+    )
     assign_rakats(runs)
     assert runs[0].rakat == 1
     assert runs[-1].rakat == 2  # second Fatiha → rakat 2

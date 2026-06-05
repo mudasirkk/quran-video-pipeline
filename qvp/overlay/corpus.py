@@ -27,7 +27,7 @@ from qvp.quran.text_utils import normalize_arabic
 class CorpusToken:
     """One word position in the flat Quran sequence."""
 
-    norm: str       # normalized (diacritic-stripped) token
+    norm: str  # normalized (diacritic-stripped) token
     surah: int
     ayah: int
     word_index: int  # 0-based index within its ayah

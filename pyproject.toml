@@ -1,0 +1,24 @@
+[project]
+name = "quran-video-pipeline"
+version = "0.2.0"
+description = "Turn a prayer recording into a transparent, recitation-only ayah overlay."
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+extend-exclude = ["qvp/quran/data"]
+
+[tool.ruff.lint]
+# F=pyflakes, E/W=pycodestyle, I=isort, UP=pyupgrade (debt),
+# B=bugbear (likely bugs), SIM=simplify (conciseness), C90=mccabe (complexity).
+select = ["F", "E", "W", "I", "UP", "B", "SIM", "C90"]
+# Line length is enforced by the formatter, not the linter.
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

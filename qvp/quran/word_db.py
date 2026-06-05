@@ -19,30 +19,28 @@ from __future__ import annotations
 
 import re
 
-from qvp.quran.api import get_ayah, get_ayah_count, get_surah_ayahs
+from qvp.quran.api import get_ayah, get_surah_ayahs
 from qvp.quran.text_utils import normalize_arabic
 
 # Unicode ranges for Arabic diacritics / tashkeel
-_TASHKEEL_RE = re.compile(
-    r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]"
-)
+_TASHKEEL_RE = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]")
 
 # Quran pause/stop marks and other non-word symbols
 _PAUSE_MARKS = frozenset(
-    "\u06D6\u06D7\u06D8\u06D9\u06DA\u06DB\u06DC\u06DD\u06DE\u06DF"
-    "\u06E0\u06E1\u06E2\u06E3\u06E4\u06E5\u06E6\u06E7\u06E8\u06E9"
-    "\u06EA\u06EB\u06EC\u06ED"
+    "\u06d6\u06d7\u06d8\u06d9\u06da\u06db\u06dc\u06dd\u06de\u06df"
+    "\u06e0\u06e1\u06e2\u06e3\u06e4\u06e5\u06e6\u06e7\u06e8\u06e9"
+    "\u06ea\u06eb\u06ec\u06ed"
     "\u0600\u0601\u0602\u0603\u0604\u0605\u0606\u0607\u0608"
-    "\u060B\u060D\u060E\u060F"
-    "\u0615\u061B\u061E\u061F"
-    "\u066D\u06FD\u06FE"
-    "\u08E2"
+    "\u060b\u060d\u060e\u060f"
+    "\u0615\u061b\u061e\u061f"
+    "\u066d\u06fd\u06fe"
+    "\u08e2"
     # Common standalone marks in Quran text
-    "\u06E5\u06E6"  # small waw/yaa
-    "\u06DB"  # three dots below
-    "\u06DC"  # small sin
+    "\u06e5\u06e6"  # small waw/yaa
+    "\u06db"  # three dots below
+    "\u06dc"  # small sin
     # Sajdah marker (۩)
-    "\u06E9"
+    "\u06e9"
 )
 
 # Standalone mark tokens that are not real words

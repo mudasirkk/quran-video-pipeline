@@ -34,16 +34,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="Path to JSON config file")
     parser.add_argument("--audio", required=True, help="Path to audio file")
-    parser.add_argument("--output", required=True, help="Path to write word_stream.json")
+    parser.add_argument(
+        "--output", required=True, help="Path to write word_stream.json"
+    )
     args = parser.parse_args()
 
-    with open(args.config, "r", encoding="utf-8") as f:
+    with open(args.config, encoding="utf-8") as f:
         config = json.load(f)
 
     audio_path = args.audio
     output_path = args.output
 
-    print(f"  Starting full-audio transcription...")
+    print("  Starting full-audio transcription...")
 
     # --- Load model -----------------------------------------------------------
     from qvp.transcribe.model_loader import load_model
@@ -66,7 +68,9 @@ def main():
 
     segments_iter, info = model.transcribe(audio_path, **transcribe_kwargs)
 
-    print(f"  Detected language: {info.language} (prob={info.language_probability:.2f})")
+    print(
+        f"  Detected language: {info.language} (prob={info.language_probability:.2f})"
+    )
     print(f"  Audio duration: {info.duration:.1f}s ({info.duration / 60:.1f} min)")
 
     # --- Collect words --------------------------------------------------------
@@ -107,9 +111,11 @@ def main():
     print(f"  Transcription complete in {elapsed:.1f}s")
     print(f"  Total words: {total_words}")
     print(f"  Whisper segments processed: {segment_count}")
-    print(f"  Audio duration: {audio_duration:.1f}s | "
-          f"Covered: {covered_duration:.1f}s | "
-          f"Avg: {words_per_second:.1f} words/sec")
+    print(
+        f"  Audio duration: {audio_duration:.1f}s | "
+        f"Covered: {covered_duration:.1f}s | "
+        f"Avg: {words_per_second:.1f} words/sec"
+    )
 
     # --- Save word stream BEFORE model cleanup --------------------------------
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
@@ -132,9 +138,11 @@ def _print_safe(text: str) -> None:
     try:
         print(text)
     except UnicodeEncodeError:
-        print(text.encode(sys.stdout.encoding or "utf-8", errors="replace").decode(
-            sys.stdout.encoding or "utf-8", errors="replace"
-        ))
+        print(
+            text.encode(sys.stdout.encoding or "utf-8", errors="replace").decode(
+                sys.stdout.encoding or "utf-8", errors="replace"
+            )
+        )
 
 
 if __name__ == "__main__":

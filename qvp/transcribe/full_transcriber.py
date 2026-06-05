@@ -15,6 +15,7 @@ isolates the crash: the subprocess exits (cleanly or not), and the
 parent reads the saved ``word_stream.json`` from disk.
 """
 
+import contextlib
 import json
 import os
 import subprocess
@@ -62,16 +63,21 @@ def transcribe_full(config: dict, audio_path: str | None = None) -> list[dict]:
         json.dump(config, f, ensure_ascii=False)
 
     print(f"  Audio file: {audio_path}")
-    print(f"  Launching transcription subprocess...")
+    print("  Launching transcription subprocess...")
 
     # Build the subprocess command.  We run _transcribe_worker as __main__.
     worker_path = os.path.join(os.path.dirname(__file__), "_transcribe_worker.py")
     cmd = [
-        sys.executable, "-X", "utf8",
+        sys.executable,
+        "-X",
+        "utf8",
         worker_path,
-        "--config", config_tmp,
-        "--audio", audio_path,
-        "--output", word_stream_path,
+        "--config",
+        config_tmp,
+        "--audio",
+        audio_path,
+        "--output",
+        word_stream_path,
     ]
 
     # Stream stdout/stderr from the child so the pipeline log stays live.
@@ -94,10 +100,8 @@ def transcribe_full(config: dict, audio_path: str | None = None) -> list[dict]:
     elapsed = time.time() - t0
 
     # Clean up temp config
-    try:
+    with contextlib.suppress(OSError):
         os.remove(config_tmp)
-    except OSError:
-        pass
 
     # The subprocess may crash during cleanup (exit code 9) but still
     # produce valid output.  Check the file, not the exit code.
@@ -107,16 +111,20 @@ def transcribe_full(config: dict, audio_path: str | None = None) -> list[dict]:
             f"and did not produce {word_stream_path}."
         )
 
-    with open(word_stream_path, "r", encoding="utf-8") as f:
+    with open(word_stream_path, encoding="utf-8") as f:
         word_stream = json.load(f)
 
     if proc.returncode not in (0, 9):
         # Non-zero, non-crash exit — warn but continue if we have data
-        print(f"  WARNING: subprocess exited with code {proc.returncode}, "
-              f"but word_stream.json was produced ({len(word_stream)} words)")
+        print(
+            f"  WARNING: subprocess exited with code {proc.returncode}, "
+            f"but word_stream.json was produced ({len(word_stream)} words)"
+        )
     elif proc.returncode == 9:
-        print(f"  (subprocess exited with code 9 — CTranslate2 CUDA cleanup crash, "
-              f"data is safe)")
+        print(
+            "  (subprocess exited with code 9 — CTranslate2 CUDA cleanup crash, "
+            "data is safe)"
+        )
 
     print(f"  Transcription total: {len(word_stream)} words in {elapsed:.1f}s")
     return word_stream

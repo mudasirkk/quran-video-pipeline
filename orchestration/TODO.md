@@ -5,6 +5,11 @@ Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /
 multi-checkpoint pipeline has been removed; the codebase is now just the
 `qvp/overlay/` pipeline plus the reused transcription + Quran-data layers.
 
+## CI — GitHub Actions  ✅ done
+- [x] `.github/workflows/ci.yml`: ruff lint + format check, pytest on py3.11/3.12
+- [x] `pyproject.toml` ruff config (F/E/W/I/UP/B/SIM/C90) + pytest config
+- [x] `requirements-ci.txt` lean test deps; brought code into lint compliance
+
 ## Cleanup — remove superseded legacy code  ✅ done
 - [x] Extract `model_loader.py` from `whisper_runner.py`; delete the rest
 - [x] Remove legacy detectors (structural/rakat/ayah/matcher), DTW aligner,

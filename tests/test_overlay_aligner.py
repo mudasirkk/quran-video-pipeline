@@ -9,8 +9,8 @@ import pytest
 
 pytest.importorskip("pyquran")
 
-from qvp.overlay.corpus import load_corpus
 from qvp.overlay.aligner import align_stream
+from qvp.overlay.corpus import load_corpus
 from qvp.overlay.dhikr import classify_dhikr, is_dhikr
 
 
@@ -19,8 +19,7 @@ def _stream_from_text(text, start_s=0.0, word_dur=0.4, gap=0.05):
     words = []
     t = start_s
     for tok in text.split():
-        words.append({"text": tok, "start": t, "end": t + word_dur,
-                      "probability": 0.9})
+        words.append({"text": tok, "start": t, "end": t + word_dur, "probability": 0.9})
         t += word_dur + gap
     return words, t
 
@@ -91,8 +90,9 @@ def test_fatiha_then_surah_same_breath():
     spans = align_stream(stream, corpus)
     refs_found = [s.ref for s in spans]
     assert refs_found[:7] == [f"1:{a}" for a in range(1, 8)]
-    assert [r for r in refs_found if r.startswith("112:")] == \
-        [f"112:{a}" for a in range(1, 5)]
+    assert [r for r in refs_found if r.startswith("112:")] == [
+        f"112:{a}" for a in range(1, 5)
+    ]
 
 
 def test_tolerates_asr_noise():

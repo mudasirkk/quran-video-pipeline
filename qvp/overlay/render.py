@@ -24,8 +24,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from qvp.overlay.spans import AyahSpan
 
-
 # ---- Render options ----------------------------------------------------
+
 
 @dataclass
 class RenderOptions:
@@ -33,22 +33,25 @@ class RenderOptions:
     height: int = 1080
     arabic_size: int = 72
     translation_size: int = 30
-    arabic_color: tuple[int, int, int] = (232, 213, 163)   # warm gold
+    arabic_color: tuple[int, int, int] = (232, 213, 163)  # warm gold
     translation_color: tuple[int, int, int] = (210, 220, 235)
     shadow: bool = True
     show_translation: bool = True
     show_ayah_number: bool = True
-    font_path: str | None = None        # Arabic font; auto-discovered if None
+    font_path: str | None = None  # Arabic font; auto-discovered if None
     translation_font_path: str | None = None
-    fade_ms: int = 350                  # head/tail fade for ayah-level highlight
-    y_anchor: float = 0.5               # vertical center as fraction of height
+    fade_ms: int = 350  # head/tail fade for ayah-level highlight
+    y_anchor: float = 0.5  # vertical center as fraction of height
 
 
 # ---- Font discovery (graceful) ----------------------------------------
 
 _ARABIC_FONT_CANDIDATES = [
-    "Amiri-Regular.ttf", "Amiri.ttf", "AmiriQuran-Regular.ttf",
-    "ScheherazadeNew-Regular.ttf", "NotoNaskhArabic-Regular.ttf",
+    "Amiri-Regular.ttf",
+    "Amiri.ttf",
+    "AmiriQuran-Regular.ttf",
+    "ScheherazadeNew-Regular.ttf",
+    "NotoNaskhArabic-Regular.ttf",
     "KFGQPC-Uthmanic-Script-HAFS.ttf",
 ]
 
@@ -60,7 +63,8 @@ def _search_dirs() -> list[str]:
     dirs += [
         os.path.join(os.getcwd(), "fonts"),
         os.path.join(os.path.dirname(__file__), "..", "..", "fonts"),
-        "/usr/share/fonts", "/usr/local/share/fonts",
+        "/usr/share/fonts",
+        "/usr/local/share/fonts",
         os.path.expanduser("~/.fonts"),
     ]
     return dirs
@@ -97,17 +101,20 @@ def _load_font(path: str | None, size: int) -> ImageFont.FreeTypeFont:
 
 # ---- Arabic shaping (optional) ----------------------------------------
 
+
 def _shape(text: str) -> str:
     """Reshape + bidi-reorder Arabic when libs are present; else return as-is."""
     try:
         import arabic_reshaper
         from bidi import get_display
+
         return get_display(arabic_reshaper.reshape(text))
     except Exception:
         return text
 
 
 # ---- Public API --------------------------------------------------------
+
 
 def render_ayah_frame(
     span: AyahSpan,
@@ -141,22 +148,37 @@ def render_ayah_frame(
     # --- Arabic line ---
     ar_font = _load_font(opts.font_path, opts.arabic_size)
     ar_text = _shape(span.text or span.ref)
-    _draw_centered(draw, ar_text, cx, cy, ar_font,
-                   opts.arabic_color, alpha, opts.shadow)
+    _draw_centered(
+        draw, ar_text, cx, cy, ar_font, opts.arabic_color, alpha, opts.shadow
+    )
 
     # --- Translation ---
     if opts.show_translation and translation:
         tr_font = _load_font(opts.translation_font_path, opts.translation_size)
-        _draw_centered(draw, translation, cx, cy + opts.arabic_size + 40,
-                       tr_font, opts.translation_color, alpha * 0.85,
-                       opts.shadow)
+        _draw_centered(
+            draw,
+            translation,
+            cx,
+            cy + opts.arabic_size + 40,
+            tr_font,
+            opts.translation_color,
+            alpha * 0.85,
+            opts.shadow,
+        )
 
     # --- Ayah number medallion ---
     if opts.show_ayah_number:
         num_font = _load_font(opts.translation_font_path, opts.translation_size)
-        _draw_centered(draw, f"{span.surah}:{span.ayah}", cx,
-                       cy - opts.arabic_size - 30, num_font,
-                       opts.arabic_color, alpha * 0.7, opts.shadow)
+        _draw_centered(
+            draw,
+            f"{span.surah}:{span.ayah}",
+            cx,
+            cy - opts.arabic_size - 30,
+            num_font,
+            opts.arabic_color,
+            alpha * 0.7,
+            opts.shadow,
+        )
 
     return img
 
