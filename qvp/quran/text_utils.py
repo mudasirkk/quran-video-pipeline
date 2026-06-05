@@ -18,11 +18,8 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
-
 # Pre-compiled regex patterns (compiled once, reused on every call)
-_TASHKEEL_RE = re.compile(
-    r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]"
-)
+_TASHKEEL_RE = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]")
 _ALEF_VARIANTS_RE = re.compile(r"[إأآٱ]")
 _WHITESPACE_RE = re.compile(r"\s+")
 

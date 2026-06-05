@@ -204,10 +204,7 @@ def get_surah_ayahs(surah: int) -> list[str]:
         surah_data = index.get(str(surah))
         if surah_data:
             count = surah_data["ayah_count"]
-            return [
-                surah_data["ayahs"].get(str(i), "")
-                for i in range(1, count + 1)
-            ]
+            return [surah_data["ayahs"].get(str(i), "") for i in range(1, count + 1)]
 
     return _pyquran_get_sura(surah)
 

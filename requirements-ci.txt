@@ -1,0 +1,12 @@
+# Lean dependency set for CI (lint + the non-GPU test suite).
+#
+# The tests use synthetic word streams and never invoke Whisper or ffmpeg, so
+# the heavy runtime deps in requirements.txt (faster-whisper, torch, pydub …)
+# are intentionally omitted to keep CI fast.
+
+pyquran            # builds the alignment corpus + backs the quran data tests
+Pillow>=10.0       # RGBA frame rendering
+requests           # imported transitively by qvp.quran
+arabic-reshaper    # exercise the real Arabic shaping path in render tests
+python-bidi
+pytest

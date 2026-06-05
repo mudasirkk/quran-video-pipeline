@@ -7,12 +7,19 @@ mock API responses. No network calls are made during testing.
 
 from __future__ import annotations
 
-import json
 import os
 from unittest import mock
 
-import pytest
-
+from qvp.quran.api import (
+    _build_index,
+    _fetch_edition,
+    get_ayah,
+    get_ayah_count,
+    get_english,
+    get_surah_ayahs,
+    get_surah_name,
+    is_online,
+)
 from qvp.quran.cache import (
     cache_exists,
     clear_cache,
@@ -21,18 +28,6 @@ from qvp.quran.cache import (
     load_cache,
     save_cache,
 )
-from qvp.quran.api import (
-    _build_index,
-    _fetch_edition,
-    fetch_quran_uthmani,
-    get_ayah,
-    get_ayah_count,
-    get_english,
-    get_surah_ayahs,
-    get_surah_name,
-    initialize,
-    is_online,
-)
 from qvp.quran.word_db import (
     get_ayah_words,
     get_surah_words,
@@ -40,7 +35,6 @@ from qvp.quran.word_db import (
     split_ayah_text,
     word_count,
 )
-
 
 # ══════════════════════════════════════════════════════════════════════
 # Helpers
@@ -70,21 +64,29 @@ def _make_surah(number: int, name: str, ayahs: list[tuple[int, str]]) -> dict:
     }
 
 
-MOCK_FATIHA = _make_surah(1, "الفاتحة", [
-    (1, "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"),
-    (2, "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَـٰلَمِينَ"),
-    (3, "ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"),
-    (4, "مَـٰلِكِ يَوْمِ ٱلدِّينِ"),
-    (5, "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ"),
-    (6, "ٱهْدِنَا ٱلصِّرَ ٰ طَ ٱلْمُسْتَقِيمَ"),
-    (7, "صِرَ ٰ طَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ"),
-])
+MOCK_FATIHA = _make_surah(
+    1,
+    "الفاتحة",
+    [
+        (1, "بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"),
+        (2, "ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَـٰلَمِينَ"),
+        (3, "ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ"),
+        (4, "مَـٰلِكِ يَوْمِ ٱلدِّينِ"),
+        (5, "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ"),
+        (6, "ٱهْدِنَا ٱلصِّرَ ٰ طَ ٱلْمُسْتَقِيمَ"),
+        (7, "صِرَ ٰ طَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ"),
+    ],
+)
 
-MOCK_BAQARAH_PARTIAL = _make_surah(2, "البقرة", [
-    (1, "الٓمٓ"),
-    (2, "ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ"),
-    (3, "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ"),
-])
+MOCK_BAQARAH_PARTIAL = _make_surah(
+    2,
+    "البقرة",
+    [
+        (1, "الٓمٓ"),
+        (2, "ذَٰلِكَ ٱلْكِتَـٰبُ لَا رَيْبَ ۛ فِيهِ ۛ هُدًى لِّلْمُتَّقِينَ"),
+        (3, "ٱلَّذِينَ يُؤْمِنُونَ بِٱلْغَيْبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ"),
+    ],
+)
 
 MOCK_API_DATA = _make_api_response([MOCK_FATIHA, MOCK_BAQARAH_PARTIAL])
 
@@ -190,15 +192,17 @@ class TestGetAyah:
 
     def test_fallback_to_pyquran(self, tmp_path):
         """When no index, falls back to pyquran."""
-        with mock.patch("qvp.quran.api.load_cache", return_value=None):
-            with mock.patch("qvp.quran.api.fetch_quran_uthmani", return_value=None):
-                with mock.patch(
-                    "qvp.quran.api._pyquran_get_verse",
-                    return_value="بِسْمِ ٱللَّهِ",
-                ) as mock_pq:
-                    result = get_ayah(1, 1)
-                    assert result == "بِسْمِ ٱللَّهِ"
-                    mock_pq.assert_called_once_with(1, 1)
+        with (
+            mock.patch("qvp.quran.api.load_cache", return_value=None),
+            mock.patch("qvp.quran.api.fetch_quran_uthmani", return_value=None),
+            mock.patch(
+                "qvp.quran.api._pyquran_get_verse",
+                return_value="بِسْمِ ٱللَّهِ",
+            ) as mock_pq,
+        ):
+            result = get_ayah(1, 1)
+            assert result == "بِسْمِ ٱللَّهِ"
+            mock_pq.assert_called_once_with(1, 1)
 
 
 class TestGetSurahAyahs:
@@ -210,14 +214,16 @@ class TestGetSurahAyahs:
             assert "بِسْمِ" in result[0]
 
     def test_fallback_to_pyquran(self):
-        with mock.patch("qvp.quran.api.load_cache", return_value=None):
-            with mock.patch("qvp.quran.api.fetch_quran_uthmani", return_value=None):
-                with mock.patch(
-                    "qvp.quran.api._pyquran_get_sura",
-                    return_value=["ayah1", "ayah2"],
-                ):
-                    result = get_surah_ayahs(1)
-                    assert result == ["ayah1", "ayah2"]
+        with (
+            mock.patch("qvp.quran.api.load_cache", return_value=None),
+            mock.patch("qvp.quran.api.fetch_quran_uthmani", return_value=None),
+            mock.patch(
+                "qvp.quran.api._pyquran_get_sura",
+                return_value=["ayah1", "ayah2"],
+            ),
+        ):
+            result = get_surah_ayahs(1)
+            assert result == ["ayah1", "ayah2"]
 
 
 class TestGetSurahName:
@@ -238,9 +244,11 @@ class TestGetAyahCount:
 
 class TestGetEnglish:
     def test_returns_empty_when_no_translation(self):
-        with mock.patch("qvp.quran.api.load_cache", return_value=None):
-            with mock.patch("qvp.quran.api.fetch_english_translation", return_value=None):
-                assert get_english(1, 1) == ""
+        with (
+            mock.patch("qvp.quran.api.load_cache", return_value=None),
+            mock.patch("qvp.quran.api.fetch_english_translation", return_value=None),
+        ):
+            assert get_english(1, 1) == ""
 
     def test_from_cached_translation(self):
         tr_index = {
@@ -257,6 +265,7 @@ class TestGetEnglish:
 class TestIsOnline:
     def test_returns_false_when_offline(self):
         import requests as req
+
         with mock.patch("requests.get", side_effect=req.ConnectionError("offline")):
             assert is_online() is False
 
@@ -269,6 +278,7 @@ class TestIsOnline:
 class TestFetchEdition:
     def test_returns_none_on_failure(self):
         import requests as req
+
         with mock.patch("requests.get", side_effect=req.ConnectionError("error")):
             assert _fetch_edition("quran-uthmani") is None
 
@@ -316,10 +326,7 @@ class TestSplitAyahText:
         assert words[0] == "ذَٰلِكَ"
 
     def test_long_ayah(self):
-        text = (
-            "صِرَ ٰ طَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ "
-            "غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ"
-        )
+        text = "صِرَ ٰ طَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ"
         words = split_ayah_text(text)
         assert len(words) > 5
 
@@ -396,17 +403,11 @@ class TestPackageExports:
     def test_imports_from_package(self):
         from qvp.quran import (
             get_ayah,
-            get_ayah_count,
             get_ayah_words,
-            get_english,
-            get_surah_ayahs,
-            get_surah_name,
-            get_surah_words,
             initialize,
             normalize_word,
-            split_ayah_text,
-            word_count,
         )
+
         # All should be callable
         assert callable(get_ayah)
         assert callable(get_ayah_words)

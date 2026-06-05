@@ -1,187 +1,28 @@
 # ============================================================
-# Quran Video Pipeline (QVP) — Configuration
+# Quran Video Pipeline (QVP) — Transparent Ayah Overlay
 # ============================================================
-# Copy this file to config.yaml and customize for your recording.
-#   cp config.example.yaml config.yaml
+# Most runs need no config file at all:
+#
+#     python -m qvp.overlay.cli prayer.m4a -o overlay.mov
+#
+# These settings only matter if you want to override the defaults the
+# transcription step uses.  Copy to config.yaml to customize.
 # ============================================================
 
-# --- Input ---
-input_audio: "path/to/taraweeh_recording.m4a"  # Supports: m4a, mp3, wav, flac, ogg, aac, wma, opus, webm
-prayer_type: "taraweeh"
-rakat_count: 10
-rakat_per_video: 2              # Output one video per 2-rakat set (5 videos for 10 rakat)
-
-# --- Surah Detection ---
-# Auto-detect which surahs were recited (using Whisper + Quran text matching).
-# Set to "auto" to let the pipeline figure it out, or specify manually to override.
-surah_detection: "auto"         # "auto" or "manual"
-
-# Manual override (only used if surah_detection: "manual"):
-# surahs_recited:
-#   rakat_1: { surah: 2, start_ayah: 1, end_ayah: 20 }
-#   rakat_2: { surah: 2, start_ayah: 21, end_ayah: 40 }
-#   rakat_3: { surah: 2, start_ayah: 41, end_ayah: 60 }
-#   ...
-
-# --- Silence Detection ---
-silence:
-  threshold_dbfs: auto          # "auto" detects from audio levels, or set a number like -40
-  min_silence_duration_ms: 800  # Gaps shorter than this are NOT treated as silence
-  min_segment_duration_ms: 500  # Audio segments shorter than this are discarded
-
-# --- Whisper Model ---
+# --- Whisper transcription ---
 whisper:
-  backend: "faster-whisper"     # "faster-whisper" (default, per-segment) or "whisperx" (full-audio + wav2vec2 word alignment)
-  model: "tarteel-ai/whisper-base-ar-quran"  # Quran-specific fine-tune (5.75% WER)
+  model: "tarteel-ai/whisper-base-ar-quran"  # Quran-tuned fine-tune (~5.8% WER)
   # Alternatives:
-  #   "tarteel-ai/whisper-tiny-ar-quran"     — fastest, ~8-10% WER, ~150MB
-  #   "tarteel-ai/whisper-base-ar-quran"     — recommended, 5.75% WER, ~290MB
-  #   "IJyad/whisper-large-v3-Tarteel"       — most accurate, ~3-4% WER, ~3GB (needs 6+ GB VRAM)
-  #   For WhisperX backend, standard models work best: "large-v3", "medium", "base"
+  #   "tarteel-ai/whisper-tiny-ar-quran"  — fastest, lower accuracy, ~150MB
+  #   "IJyad/whisper-large-v3-Tarteel"    — best accuracy, ~3GB, needs 6GB+ VRAM / Colab
   language: "ar"
-  device: "auto"                # "auto" (uses GPU if available), "cuda", or "cpu"
-  compute_type: "int8"          # "int8" (fast, low memory), "float16" (GPU), "float32" (most accurate)
-  # whisperx_batch_size: 16     # WhisperX only: batch size for parallel transcription (reduce if OOM)
+  device: "auto"          # "auto" (GPU if available), "cuda", or "cpu"
+  compute_type: "int8"    # "int8" (fast/low memory), "float16" (GPU), "float32"
 
-# --- Audio Effects ---
-audio_effects:
-  # Universal defaults (applied to all audio unless overridden by reciter profile)
-  universal:
-    noise_reduction:
-      enabled: true
-      stationary: true          # true for constant noise (AC hum, fan), false for variable
-      prop_decrease: 0.8        # 0.0 = no reduction, 1.0 = maximum (may distort)
-    highpass_filter:
-      enabled: true
-      cutoff_hz: 80             # Remove low rumble below this frequency
-    compressor:
-      enabled: true
-      threshold_db: -20
-      ratio: 3.0
-      attack_ms: 10
-      release_ms: 100
-    eq:
-      enabled: true
-      presence_boost_hz: 3000   # Clarity of recitation voice
-      presence_boost_db: 2.0
-      warmth_boost_hz: 250      # Warmth/body of voice
-      warmth_boost_db: 1.5
-    reverb:
-      enabled: true
-      room_size: 0.3            # 0.0 = dry, 1.0 = huge hall
-      wet_level: 0.15           # How much reverb to mix in
-      dry_level: 0.85
-    limiter:
-      enabled: true
-      threshold_db: -1.0        # Prevent clipping
-    loudness:
-      enabled: true
-      target_lufs: -16          # YouTube/streaming standard
-
-  # Per-reciter overrides (only specify what differs from universal)
-  # reciter: "universal"        # Use this to select which profile, or "universal" for defaults
-  reciters:
-    # Example profiles — uncomment and customize:
-    #
-    # sheikh_ahmad:
-    #   eq:
-    #     warmth_boost_db: 0.5
-    #     presence_boost_db: 3.0
-    #   reverb:
-    #     room_size: 0.4
-    #
-    # sheikh_omar:
-    #   noise_reduction:
-    #     prop_decrease: 0.95   # Noisy recording environment
-    #   eq:
-    #     warmth_boost_db: 3.0
-
-# --- Congregation Audio ---
-congregation:
-  keep_ameen: true              # Preserve congregation "Ameen" after Al-Fatiha
-  suppress_other: true          # Suppress coughing, shuffling, other noise
-
-# --- Al-Fatiha ---
-al_fatiha:
-  treatment: "full"             # "full" = word-by-word highlight every rakat
-
-# --- Bismillah ---
-bismillah:
-  style: "transition_card"      # Decorative "Now entering Surah X" card between surahs
-
-# --- Ameen ---
-ameen:
-  style: "card"                 # Brief decorative "Ameen" card after Al-Fatiha
-
-# --- Mistake Handling ---
-mistakes:
-  skipped_word: "jump_forward"  # Glow sweep jumps to next recited word
-  skipped_ayah: "skip_visual"   # Don't show unrecited ayahs in video
-  repeated_word: "hold_visual"  # Visual stays at current position during repeats
-  repeated_ayah: "hold_visual"  # Visual stays, resumes when reciter moves forward
-
-# --- Visuals ---
-visuals:
-  resolution: [1920, 1080]      # 16:9 landscape
-  fps: 30                        # Frames per second (15 = fast preview, 30 = standard)
-  render_mode: "disk"            # "disk" = save frames then compose, "pipe" = pipe frames to FFmpeg (faster, no disk I/O)
-  frame_quality: 95              # JPEG save quality 1-100 (70 = fast, 90 = balanced, 95 = high)
-  theme: "midnight-navy"        # Theme name (from qvp/visuals/themes/) or "custom"
-
-  # Transitions
-  transitions:
-    between_ayahs:
-      type: "dissolve"
-      duration_ms: 400
-    between_surahs:
-      type: "fade_to_black"
-      duration_ms: 800
-      black_hold_ms: 300
-    between_rakats:
-      type: "fade_to_black"
-      duration_ms: 1200
-      black_hold_ms: 500
-      show_label: true          # Show "End of Rakat X" during black
-
-  # Word highlight animation
-  highlight:
-    style: "glow_sweep"         # Underline with glow that sweeps across the word
-    underline_sweep_ms: 300     # How fast the underline sweeps in
-    easing: "ease-out"
-
-  # Content toggles
-  display_text: "both"          # "arabic" (Quran text only), "translation" (English only), "both" (Arabic + English)
-  show_transliteration: false
-  show_surah_badge: true
-  show_ayah_number: true
-  show_ornaments: true
-  show_progress_bar: true
-
-  # Background source
-  background:
-    type: "theme"               # "theme" (use theme colors/gradient), "image", or "video"
-    path: ""                    # Path to image or video file (used when type is "image" or "video")
-    # Video backgrounds loop if shorter than audio, cut if longer
-
-  # Text overlay positioning & transparency
-  text_position: "center"       # "top", "center", "bottom"
-  text_opacity: 1.0             # Text opacity: 0.0 (fully transparent) to 1.0 (fully opaque)
-  text_bg_opacity: 0.0          # Semi-transparent panel behind text: 0.0 (none) to 1.0 (solid)
-  text_bg_color: "#000000"      # Color of the panel behind text
-
-# --- Output ---
+# --- Output overlay ---
 output:
-  directory: "output/"
-  filename_pattern: "taraweeh_rakat_{start:02d}-{end:02d}.mp4"
-  video_codec: "libx264"
-  video_bitrate: "4000k"
-  video_preset: "medium"        # "ultrafast" for testing, "medium" for quality, "slow" for best
-  video_crf: 18                 # Quality: 0 = lossless, 23 = default, 18 = visually lossless
-  audio_codec: "aac"
-  audio_bitrate: "192k"
-
-# --- Review Checkpoints ---
-review:
-  mode: "always"                # "always" = always pause for review, "auto" = skip if confident, "skip" = never pause
-  confidence_threshold: 0.80    # Auto-approve segments/ayahs above this confidence (used in "auto" mode)
-  port: 5050                    # Local server port for review UI
+  directory: "output/"    # checkpoints (spans.json, runs.json, cuts.json) + intermediates
+  fps: 30
+  resolution: [1920, 1080]
+  format: "mov"           # "mov" (ProRes 4444 alpha) or "webm" (VP9 alpha)
+  show_translation: true  # render the English line under the ayah
