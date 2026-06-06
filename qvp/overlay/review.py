@@ -40,21 +40,8 @@ def load_spans(out_dir: str) -> list[AyahSpan]:
     return [_span_from_dict(d) for d in raw]
 
 
-def _span_from_dict(d: dict) -> AyahSpan:
-    """Build an AyahSpan from a (possibly client-supplied) dict, defensively."""
-    surah = int(d["surah"])
-    ayah = int(d["ayah"])
-    return AyahSpan(
-        surah=surah,
-        ayah=ayah,
-        start_ms=int(d.get("start_ms", 0)),
-        end_ms=int(d.get("end_ms", 0)),
-        confidence=float(d.get("confidence", 0.0)),
-        word_count=int(d.get("word_count", 0)),
-        matched_words=int(d.get("matched_words", 0)),
-        text=d.get("text", ""),
-        drop=bool(d.get("drop", False)),
-    )
+# Single source of truth for span (de)serialization lives on the dataclass.
+_span_from_dict = AyahSpan.from_dict
 
 
 def needs_review(spans: list[AyahSpan], threshold: float = DEFAULT_THRESHOLD) -> bool:
