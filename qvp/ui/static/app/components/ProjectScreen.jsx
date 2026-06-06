@@ -2,7 +2,7 @@
 const { useState: useProjState, useEffect: useProjEffect } = React;
 
 function ProjectScreen({ setScreen }) {
-  const [file, setFile] = useProjState(null);   // { name, size, path }
+  const [files, setFiles] = useProjState([]);   // [{ name, size, path }] — one per recording
   const [uploading, setUploading] = useProjState(false);
   const [prayerType, setPrayerType] = useProjState('taraweeh');
   const [rakat, setRakat] = useProjState(20);
@@ -37,23 +37,29 @@ function ProjectScreen({ setScreen }) {
   }, []);
 
   const onPickFile = async (e) => {
-    const f = e.target.files?.[0];
-    if (!f) return;
+    const picked = Array.from(e.target.files || []);
+    if (!picked.length) return;
     setUploading(true);
     setStartError(null);
     try {
-      const fd = new FormData();
-      fd.append('file', f);
-      const r = await fetch('/api/upload', { method: 'POST', body: fd });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.message || 'Upload failed');
-      setFile({ name: j.name, size: j.size, path: j.path });
+      const uploaded = [];
+      for (const f of picked) {
+        const fd = new FormData();
+        fd.append('file', f);
+        const r = await fetch('/api/upload', { method: 'POST', body: fd });
+        const j = await r.json();
+        if (!j.ok) throw new Error(j.message || 'Upload failed');
+        uploaded.push({ name: j.name, size: j.size, path: j.path });
+      }
+      setFiles(prev => [...prev, ...uploaded]);
     } catch (err) {
       setStartError(String(err));
     } finally {
       setUploading(false);
     }
   };
+
+  const removeFile = (path) => setFiles(prev => prev.filter(f => f.path !== path));
 
   const browseOutputDir = async () => {
     try {
@@ -64,7 +70,7 @@ function ProjectScreen({ setScreen }) {
   };
 
   const startProcessing = async () => {
-    if (!file?.path) { setStartError('Please choose an audio file.'); return; }
+    if (!files.length) { setStartError('Please choose at least one audio file.'); return; }
     if (!outputDir.trim()) { setStartError('Please choose an output folder.'); return; }
     setStarting(true);
     setStartError(null);
@@ -73,7 +79,8 @@ function ProjectScreen({ setScreen }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          input_audio: file.path,
+          input_audio: files[0].path,
+          input_audios: files.map(f => f.path),
           prayer_type: prayerType,
           rakat_count: rakat,
           rakat_per_video: rakat,
@@ -100,24 +107,21 @@ function ProjectScreen({ setScreen }) {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card__title" style={{ marginBottom: 12 }}>Audio</div>
-        <label className={'drop-zone ' + (file ? 'drop-zone--filled' : '')} style={{ cursor: 'pointer', display: 'block' }}>
-          <input type="file" accept=".m4a,.mp3,.wav,.flac,.ogg,.aac,.opus,.webm" style={{ display: 'none' }} onChange={onPickFile} />
-          {file ? (
-            <div className="row">
-              <div style={{ fontSize: 24 }}>♪</div>
-              <div className="grow">
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{file.name}</div>
-                <div className="mono muted" style={{ fontSize: 12 }}>{formatSize(file.size)} · {file.path}</div>
-              </div>
-              <button className="btn btn--sm" onClick={(e) => { e.preventDefault(); setFile(null); }}>Change</button>
+        {files.map(f => (
+          <div className="row" key={f.path} style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 22 }}>♪</div>
+            <div className="grow">
+              <div style={{ fontSize: 14, fontWeight: 600 }}>{f.name}</div>
+              <div className="mono muted" style={{ fontSize: 12 }}>{formatSize(f.size)} · {f.path}</div>
             </div>
-          ) : (
-            <>
-              <div className="drop-zone__icon">{uploading ? '…' : '↑'}</div>
-              <div className="drop-zone__main">{uploading ? 'Uploading…' : 'Click to browse an audio file'}</div>
-              <div className="drop-zone__sub">m4a, mp3, wav, flac, ogg, aac, opus, webm</div>
-            </>
-          )}
+            <button className="btn btn--sm" onClick={() => removeFile(f.path)}>Remove</button>
+          </div>
+        ))}
+        <label className={'drop-zone ' + (files.length ? 'drop-zone--filled' : '')} style={{ cursor: 'pointer', display: 'block' }}>
+          <input type="file" multiple accept=".m4a,.mp3,.wav,.flac,.ogg,.aac,.opus,.webm" style={{ display: 'none' }} onChange={onPickFile} />
+          <div className="drop-zone__icon">{uploading ? '…' : '↑'}</div>
+          <div className="drop-zone__main">{uploading ? 'Uploading…' : (files.length ? 'Add another recording' : 'Click to browse audio file(s)')}</div>
+          <div className="drop-zone__sub">m4a, mp3, wav, flac, ogg, aac, opus, webm · select multiple to edit each individually</div>
         </label>
       </div>
 
@@ -153,8 +157,8 @@ function ProjectScreen({ setScreen }) {
           <div className={'radio-card ' + (effects === 'recommended' ? 'radio-card--active' : '')} onClick={() => setEffects('recommended')}>
             <div className="radio-card__dot" />
             <div>
-              <div className="radio-card__title">Clean up audio</div>
-              <div className="radio-card__sub">Noise reduction · volume normalization (-16 LUFS)</div>
+              <div className="radio-card__title">Open audio editor</div>
+              <div className="radio-card__sub">Tune noise reduction · EQ · bass/treble · reverb · normalize with live preview</div>
             </div>
           </div>
           <div className={'radio-card ' + (effects === 'none' ? 'radio-card--active' : '')} onClick={() => setEffects('none')}>
@@ -200,7 +204,7 @@ function ProjectScreen({ setScreen }) {
         <button className="btn" onClick={() => setScreen('setup')}>← Back</button>
         <div className="grow" />
         <span className="muted" style={{ fontSize: 13, marginRight: 10 }}>Est. processing: ~12 min on GPU</span>
-        <button className="btn btn--primary btn--lg" disabled={!file || starting} onClick={startProcessing}>
+        <button className="btn btn--primary btn--lg" disabled={!files.length || starting} onClick={startProcessing}>
           {starting ? 'Starting…' : 'Start processing →'}
         </button>
       </div>

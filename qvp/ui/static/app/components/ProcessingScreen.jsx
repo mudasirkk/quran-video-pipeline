@@ -11,6 +11,7 @@ const STAGES = [
 ];
 
 const CHECKPOINT_ROUTE = {
+  audio_editor: 'review-audio',
   segments: 'review-seg',
   ayahs: 'review-ayah',
   theme: 'review-theme',

@@ -16,11 +16,18 @@
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
 
+  <!-- wavesurfer.js v7 for the audio editor waveform (UMD globals: WaveSurfer, WaveSurfer.Regions, WaveSurfer.Timeline) -->
+  <script src="https://unpkg.com/wavesurfer.js@7.8.10/dist/wavesurfer.min.js"></script>
+  <script src="https://unpkg.com/wavesurfer.js@7.8.10/dist/plugins/regions.min.js"></script>
+  <script src="https://unpkg.com/wavesurfer.js@7.8.10/dist/plugins/timeline.min.js"></script>
+
+  <script src="components/audioGraph.js"></script>
   <script type="text/babel" src="components/Sidebar.jsx"></script>
   <script type="text/babel" src="components/SetupScreen.jsx"></script>
   <script type="text/babel" src="components/ProjectScreen.jsx"></script>
   <script type="text/babel" src="components/ProcessingScreen.jsx"></script>
   <script type="text/babel" src="components/ReviewScreens.jsx"></script>
+  <script type="text/babel" src="components/AudioEditorScreen.jsx"></script>
 
   <script type="text/babel">
     const { useState, useEffect } = React;
@@ -148,6 +155,7 @@
           case 'setup':        return <SetupScreen        setScreen={setScreen} tweaks={tweaks} />;
           case 'project':      return <ProjectScreen      setScreen={setScreen} />;
           case 'process':      return <ProcessingScreen   setScreen={setScreen} tweaks={tweaks} stageState={stageState} setStageState={setStageState} />;
+          case 'review-audio': return <AudioEditorScreen   setScreen={setScreen} setStageState={setStageState} />;
           case 'review-seg':   return <ReviewSegmentsScreen setScreen={setScreen} setStageState={setStageState} />;
           case 'review-ayah':  return <ReviewAyahsScreen  setScreen={setScreen} setStageState={setStageState} />;
           case 'review-theme': return <ReviewThemeScreen  setScreen={setScreen} setStageState={setStageState} />;
