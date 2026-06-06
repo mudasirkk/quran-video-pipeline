@@ -42,9 +42,14 @@ python -m qvp.overlay.cli prayer.m4a -o overlay.mov
 python -m qvp.overlay.cli prayer.m4a --webm            # VP9 alpha instead of ProRes
 python -m qvp.overlay.cli prayer.m4a --no-translation  # Arabic only
 python -m qvp.overlay.cli prayer.m4a --no-encode       # detection only (no ffmpeg)
+
+# Batch: several recordings (or a whole folder) — one overlay each,
+# reported as it finalizes. Each lands in its own output/<name>/ subfolder.
+python -m qvp.overlay.cli night1.m4a night2.m4a night3.m4a
+python -m qvp.overlay.cli recordings/ --webm
 ```
 
-Outputs land in `output/`:
+Outputs land in `output/` (batch runs nest each recording under `output/<name>/`):
 
 | File | What it is |
 |---|---|

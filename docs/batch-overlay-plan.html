@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QVP — Batch Multi-Recording Overlay: Design</title>
+<style>
+  :root{--bg:#0f1419;--panel:#18202b;--panel2:#1f2935;--border:#2b3848;--text:#e6edf3;--muted:#9aa7b4;--accent:#3fb950;--accent2:#58a6ff;--code:#0b0f14;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+  .wrap{max-width:960px;margin:0 auto;padding:0 24px 100px}
+  header{background:linear-gradient(135deg,#16202c,#0f1419 60%);border-bottom:1px solid var(--border);padding:48px 24px 36px;margin-bottom:32px}
+  header .in{max-width:960px;margin:0 auto}
+  .badge{display:inline-block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:999px;padding:3px 12px;margin-bottom:16px;font-weight:600}
+  h1{font-size:30px;margin:0 0 8px}
+  h1 .s{color:var(--accent2)}
+  .lead{color:var(--muted);font-size:16px;max-width:720px}
+  .meta{margin-top:16px;color:var(--muted);font-size:13px;display:flex;gap:22px;flex-wrap:wrap}
+  .meta b{color:var(--text)}
+  section{margin-bottom:38px}
+  h2{font-size:22px;margin:0 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+  h2 .n{color:var(--accent);font-size:15px;font-weight:700;margin-right:8px}
+  h3{font-size:16px;margin:20px 0 8px;color:var(--accent2)}
+  p{margin:10px 0}
+  code{background:var(--code);border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-family:"SF Mono",Menlo,Consolas,monospace;font-size:13px;color:#e3b341}
+  pre{background:var(--code);border:1px solid var(--border);border-radius:8px;padding:14px 16px;overflow-x:auto;font-size:13px;line-height:1.5}
+  pre code{background:none;border:none;padding:0;color:#c9d1d9}
+  .c{color:#8b949e}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+  th,td{text-align:left;padding:9px 12px;border:1px solid var(--border);vertical-align:top}
+  th{background:var(--panel2)}
+  tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px 22px;margin:14px 0}
+  .callout{border-left:4px solid var(--accent2);background:var(--panel2);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+  .callout.ok{border-left-color:var(--accent)}
+  .callout .l{font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:3px}
+  .callout.ok .l{color:var(--accent)}
+  .callout.note .l{color:var(--accent2)}
+  .pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 9px;border-radius:999px}
+  .pill.new{background:rgba(63,185,80,.15);color:var(--accent);border:1px solid rgba(63,185,80,.4)}
+  .pill.mod{background:rgba(88,166,255,.15);color:var(--accent2);border:1px solid rgba(88,166,255,.4)}
+  .fp{font-family:"SF Mono",Menlo,monospace;font-size:13px;color:var(--accent2)}
+  ul,ol{padding-left:22px}
+  li{margin:5px 0}
+  .footer{color:var(--muted);font-size:13px;text-align:center;margin-top:36px}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <span class="badge">Design · Implemented</span>
+  <h1>Batch Multi-Recording <span class="s">Overlay</span></h1>
+  <p class="lead">Process several prayer recordings in one command — each runs the full transparent-overlay pipeline into its own isolated output, sequentially, with results reported as each one finalizes.</p>
+  <div class="meta">
+    <span><b>Branch:</b> claude/batch-recording-upload-k3DFB</span>
+    <span><b>Target:</b> qvp/overlay (current main)</span>
+    <span><b>Status:</b> Implemented · 72 tests green · ruff clean</span>
+  </div>
+</div></header>
+
+<div class="wrap">
+
+  <section>
+    <h2><span class="n">01</span>Context: why this was rebuilt</h2>
+    <p>The original implementation targeted the legacy 5-stage themed pipeline with a Flask review UI. That architecture was <b>removed from <code>main</code></b> by the "overlay-rebuild" (PR #2) and replaced with a single linear CLI pipeline in <code>qvp/overlay/</code> that produces a <b>true-alpha, recitation-only ayah overlay</b>. This feature was re-targeted onto that new design.</p>
+    <div class="callout note"><span class="l">What "batch" means now</span> There is no web UI on main (the review screen is unbuilt Phase 3), so "upload multiple recordings" becomes <b>"pass multiple recordings (or a folder) to the CLI"</b>. Each yields one overlay video.</div>
+  </section>
+
+  <section>
+    <h2><span class="n">02</span>Decisions carried over</h2>
+    <table>
+      <thead><tr><th>Decision</th><th>How it maps to the overlay design</th></tr></thead>
+      <tbody>
+        <tr><td>Keep whole-output videos (not per-ayah)</td><td>One overlay <code>.mov</code>/<code>.webm</code> per recording — the natural output unit.</td></tr>
+        <tr><td>Skip review</td><td>Headless by default; the pipeline already runs straight through (no checkpoints exist yet).</td></tr>
+        <tr><td>Sequential</td><td>One recording at a time — bounds Whisper/ffmpeg load; the Quran corpus is <code>lru_cache</code>d and reused across all items.</td></tr>
+        <tr><td>Per-recording isolation</td><td>Each recording writes to its own <code>output/&lt;slug&gt;/</code> so the fixed checkpoint filenames never collide.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2><span class="n">03</span>How it works</h2>
+    <pre><code><span class="c"># 2+ recordings, or a whole folder → one overlay each</span>
+python -m qvp.overlay.cli night1.m4a night2.m4a night3.m4a --out-dir output
+python -m qvp.overlay.cli recordings/ --webm</code></pre>
+    <p>The CLI expands any folders to audio files, and routes to batch mode when more than one recording resolves. <code>run_batch</code> then loops:</p>
+    <pre><code>for each recording:
+    out_dir = output/&lt;slug-of-filename&gt;/      <span class="c"># isolated checkpoints + overlay</span>
+    on_item_start(item)                         <span class="c"># progress: [i/N] name ...</span>
+    run_overlay(audio, out_dir/overlay.mov, ...) <span class="c"># the existing single-file pipeline, untouched</span>
+    on_item_done(item)                          <span class="c"># stream result the instant it finalizes</span>
+  → one bad recording is marked error; the batch continues
+  → exit 1 if any failed, else 0</code></pre>
+    <p>Sample output:</p>
+    <pre><code>  Batch: 3 recordings -> output/
+
+  [1/3] night1.m4a ...
+  [1/3] done -> output/night1/overlay.mov
+  [2/3] night2.m4a ...
+  [2/3] done -> output/night2/overlay.mov
+  [3/3] night3.m4a ...
+  [3/3] done -> output/night3/overlay.mov
+
+  Batch complete: 3/3 succeeded.</code></pre>
+  </section>
+
+  <section>
+    <h2><span class="n">04</span>Output layout</h2>
+    <pre><code>output/
+├── night1/
+│   ├── word_stream.json  spans.json  runs.json  cuts.json   <span class="c"># isolated checkpoints</span>
+│   └── overlay.mov                                          <span class="c"># the overlay for this recording</span>
+├── night2/
+│   └── overlay.mov  …
+└── night3/
+    └── overlay.mov  …</code></pre>
+    <div class="callout ok"><span class="l">Isolation</span> Because every recording owns its subdirectory, the pipeline's fixed filenames (<code>word_stream.json</code>, <code>spans.json</code>, <code>runs.json</code>, <code>cuts.json</code>) can't overwrite each other — and each recording stays independently re-runnable.</div>
+  </section>
+
+  <section>
+    <h2><span class="n">05</span>Files</h2>
+    <table>
+      <thead><tr><th>File</th><th>Change</th><th>What</th></tr></thead>
+      <tbody>
+        <tr><td><span class="fp">qvp/overlay/batch.py</span></td><td><span class="pill new">new</span></td><td><code>run_batch</code>, <code>plan_batch</code>, <code>expand_inputs</code>, slug helpers, <code>BatchItem</code>. Sequential loop over <code>run_overlay</code> with start/done callbacks and failure isolation.</td></tr>
+        <tr><td><span class="fp">qvp/overlay/cli.py</span></td><td><span class="pill mod">modify</span></td><td>Accept multiple audio args (<code>nargs="*"</code>); route to batch mode for 2+ inputs; stream per-recording progress. Single-file behavior unchanged.</td></tr>
+        <tr><td><span class="fp">tests/test_overlay_batch.py</span></td><td><span class="pill new">new</span></td><td>Slug/dedup, dir expansion, output isolation, sequencing, failure isolation, streaming callbacks (12 tests; <code>run_overlay</code> stubbed — no Whisper/ffmpeg).</td></tr>
+        <tr><td><span class="fp">README.md</span> · <span class="fp">CLAUDE.md</span></td><td><span class="pill mod">modify</span></td><td>Batch usage + architecture note.</td></tr>
+        <tr><td><span class="fp">qvp/overlay/pipeline.py</span></td><td>reuse</td><td>Untouched — <code>run_overlay</code> is the per-recording engine.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2><span class="n">06</span>Notes &amp; possible follow-ups</h2>
+    <ul>
+      <li><b>Per-recording option overrides</b> (e.g. translation on/off per file) aren't surfaced on the CLI — global flags apply to the whole batch. <code>run_batch</code> is structured so a manifest could add them later without API changes.</li>
+      <li><b>Parallelism</b> is intentionally out of scope; sequential keeps GPU memory bounded and output legible.</li>
+      <li>When the <b>Phase 3 review screen</b> lands, a batch queue could drive it one recording at a time — the same sequential model applies.</li>
+    </ul>
+  </section>
+
+  <div class="footer">Quran Video Pipeline · batch overlay design — implemented on <code>claude/batch-recording-upload-k3DFB</code>.</div>
+</div>
+</body>
+</html>
