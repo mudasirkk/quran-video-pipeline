@@ -38,15 +38,28 @@ multi-checkpoint pipeline has been removed; the codebase is now just the
 - [x] `qvp/overlay/cli.py` — single `qvp overlay <audio>` command
 - [ ] Merge spans into runs, cut audio + overlay together, concat
 
-## Phase 3 — Single review screen
-- [ ] One Flask page: waveform + ayah-span timeline (wavesurfer.js), edit/drop
-- [ ] Confidence-gated auto-skip
+## Phase 3 — Single review screen  ✅ done
+- [x] `qvp/overlay/review.py` — one Flask page: span timeline + editable table
+      + per-span audio playback; edit surah:ayah / boundaries / drop
+- [x] Submit persists spans.json and re-derives runs.json + cuts.json
+- [x] Confidence-gated auto-skip (`needs_review`); CLI `python -m qvp.overlay.review`
+- [x] `drop` flag on AyahSpan; merge excludes dropped spans
+- [x] Pipeline split into `run_detect` / `run_render` (review fits between)
+- [x] Wire review into the CLI: `qvp overlay <audio> --review`
+      (detect → browser review → render) via `serve_until_finish`
 
-## Phase 4 — Free access
-- [ ] Google Colab notebook (upload → run → download)
-- [ ] Pluggable ASR-provider interface (local default; optional paid API)
+## Phase 4 — Paid hosted platform  (plan: docs/phase4-paid-platform-plan.html)
+Decisions: Stripe billing · serverless GPU (recommended) · FastAPI + React (recommended)
+- [ ] 4a: wrap `run_overlay` as a serverless GPU function (detect + render split)
+- [ ] 4b: FastAPI — auth, presigned uploads, job CRUD, SSE progress, Postgres + quota
+- [ ] 4c: Stripe Checkout/Portal/webhooks + plan gating (+ Stripe Tax)
+- [ ] 4d: React frontend (auth, upload, review screen port, downloads, billing)
+- [ ] 4e: hardening (rate limits, abuse guards, retention, observability)
 
 ## Phase 5 — Polish
 - [ ] Opt-in word-by-word glow (reuse DTW path)
 - [ ] WebM + green-matte fallback exports; translation/transliteration toggles
-</content>
+
+## Open milestone (blocks production)
+- [ ] Validate detection accuracy on real Taraweeh audio (needs sample + Whisper deps)
+

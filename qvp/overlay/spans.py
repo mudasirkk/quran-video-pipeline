@@ -73,6 +73,7 @@ class AyahSpan:
     word_count: int = 0  # canonical words in this ayah
     matched_words: int = 0  # how many were matched in the audio
     text: str = ""  # canonical Arabic (for rendering)
+    drop: bool = False  # excluded from the montage (set in review)
 
     @property
     def duration_ms(self) -> int:
@@ -87,6 +88,25 @@ class AyahSpan:
         d["ref"] = self.ref
         d["duration_ms"] = self.duration_ms
         return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> AyahSpan:
+        """Rebuild from a (possibly client-supplied) dict, defensively typed.
+
+        Ignores derived keys like ``ref``/``duration_ms`` that ``to_dict``
+        adds. Used to reload ``spans.json`` for the render stage and review.
+        """
+        return cls(
+            surah=int(d["surah"]),
+            ayah=int(d["ayah"]),
+            start_ms=int(d.get("start_ms", 0)),
+            end_ms=int(d.get("end_ms", 0)),
+            confidence=float(d.get("confidence", 0.0)),
+            word_count=int(d.get("word_count", 0)),
+            matched_words=int(d.get("matched_words", 0)),
+            text=d.get("text", ""),
+            drop=bool(d.get("drop", False)),
+        )
 
 
 @dataclass

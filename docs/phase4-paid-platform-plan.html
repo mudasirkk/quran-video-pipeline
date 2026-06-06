@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phase 4 — Paid Hosted Platform Plan</title>
+<style>
+  :root{
+    --bg:#0b1018;--panel:#121a26;--panel2:#0f1722;--ink:#e7eef7;--muted:#9fb0c4;
+    --line:#22303f;--gold:#e8d5a3;--green:#3ddc84;--blue:#4a90d9;--red:#ff6b6b;--amber:#f5b94a;--chip:#1b2736;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.6}
+  .wrap{max-width:1000px;margin:0 auto;padding:0 22px 100px}
+  header.hero{padding:50px 22px 34px;background:radial-gradient(1100px 360px at 50% -10%,#16263b,#0b1018 70%);border-bottom:1px solid var(--line)}
+  .hero-inner{max-width:1000px;margin:0 auto}
+  .kicker{letter-spacing:.18em;text-transform:uppercase;color:var(--gold);font-size:12px;font-weight:700}
+  h1{font-size:34px;line-height:1.15;margin:.3em 0 .2em}
+  h1 .accent{color:var(--green)}
+  .sub{color:var(--muted);font-size:17px;max-width:740px}
+  .meta{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px}
+  .pill{background:var(--chip);border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:13px}
+  .pill b{color:var(--green)}
+  section{padding-top:38px}
+  h2{font-size:23px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .num{font-family:var(--mono);font-size:13px;color:var(--green);border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:2px 9px}
+  h3{font-size:17px;margin:22px 0 6px;color:#fff}
+  p{margin:9px 0}
+  .lead{color:var(--muted);font-size:16px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin:14px 0}
+  .panel.soft{background:var(--panel2)}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:760px){.g2,.g3{grid-template-columns:1fr}}
+  ul.clean{margin:8px 0;padding-left:20px}ul.clean li{margin:5px 0}
+  code{font-family:var(--mono);background:#0c141f;border:1px solid var(--line);padding:1px 6px;border-radius:6px;font-size:13px;color:var(--gold)}
+  pre{background:#0a1016;border:1px solid var(--line);border-radius:12px;padding:15px;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.5;color:#cfe0f0}
+  pre .c{color:#5d7088}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:#fff}
+  td.good{color:var(--green)}td.warn{color:var(--amber)}td.bad{color:var(--red)}
+  .rec{display:inline-block;background:rgba(61,220,132,.14);border:1px solid rgba(61,220,132,.35);color:var(--green);font-weight:700;font-size:11.5px;border-radius:6px;padding:2px 8px;margin-left:6px}
+  .callout{border-left:3px solid var(--green);background:var(--panel2);border-radius:0 12px 12px 0;padding:12px 16px;margin:14px 0}
+  .callout.warn{border-color:var(--amber)}.callout.info{border-color:var(--blue)}
+  .callout .lbl{font-weight:700;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+  .callout.warn .lbl{color:var(--amber)}.callout.info .lbl{color:var(--blue)}
+  .phase{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:12px 0;background:var(--panel)}
+  .phase .head{display:flex;justify-content:space-between;gap:10px;padding:13px 18px;background:linear-gradient(90deg,#13202f,#0f1722);border-bottom:1px solid var(--line)}
+  .phase .head h3{margin:0}.phase .head .when{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .phase .inner{padding:4px 18px 14px}
+  .step{display:flex;gap:12px;padding:11px 0;border-bottom:1px dashed var(--line)}
+  .step:last-child{border-bottom:0}
+  .step .dot{flex:0 0 30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--panel2);border:1px solid var(--line);font-family:var(--mono);font-weight:700;color:var(--green)}
+  .step .b h4{margin:1px 0 3px;font-size:15px}.step .b p{margin:1px 0;color:var(--muted);font-size:14px}
+  footer{margin-top:54px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+  .small{font-size:13.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div class="kicker">Quran Video Pipeline · Phase 4</div>
+    <h1>Paid <span class="accent">Hosted Platform</span></h1>
+    <p class="sub">Turn the local overlay pipeline into a hosted product: users sign up, subscribe to a plan, upload a prayer recording, review the detected ayahs, and download a true-alpha overlay. Replaces the earlier "free Colab" idea — access is gated behind a paid subscription.</p>
+    <div class="meta">
+      <span class="pill">Billing: <b>Stripe</b></span>
+      <span class="pill">Compute: <b>Serverless GPU</b> (recommended)</span>
+      <span class="pill">Stack: <b>FastAPI + React</b> (recommended)</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<section id="decisions">
+  <h2><span class="num">01</span> Decisions &amp; recommendations</h2>
+  <p class="lead">You chose <b>Stripe</b>. For the two "advise me" questions, here are the recommendations this plan builds on, with the reasoning.</p>
+  <div class="grid g3">
+    <div class="panel soft">
+      <div class="kicker" style="color:var(--green)">Chosen</div>
+      <h3 style="margin-top:4px">Billing → Stripe</h3>
+      <p class="small">Stripe Checkout + Customer Portal + the billing-meter/usage API. Best SDKs and docs. <b>Caveat:</b> Stripe is not a merchant-of-record, so you're responsible for sales-tax/VAT — enable <b>Stripe Tax</b> to automate calculation/collection. If tax admin becomes a burden, Paddle/Lemon Squeezy remain a drop-in alternative later.</p>
+    </div>
+    <div class="panel soft">
+      <div class="kicker" style="color:var(--green)">Recommended</div>
+      <h3 style="margin-top:4px">Compute → Serverless GPU</h3>
+      <p class="small">Run the existing Python pipeline as an on-demand GPU function (<b>Modal</b> recommended; Replicate or RunPod equivalent). Scales to zero between jobs, so you pay per second of actual transcription — no idle GPU bill. Lowest ops for a solo founder; no worker pool to babysit.</p>
+    </div>
+    <div class="panel soft">
+      <div class="kicker" style="color:var(--green)">Recommended</div>
+      <h3 style="margin-top:4px">Stack → FastAPI + React</h3>
+      <p class="small">FastAPI backend <b>imports <code>qvp</code> directly</b> (no rewrite, no second language for the core), with a React SPA frontend that reuses the Phase-3 review UI components. Clean API boundary, easy to host, scales well.</p>
+    </div>
+  </div>
+  <div class="callout info">
+    <div class="lbl">Why serverless GPU over a managed pool</div>
+    <p style="margin:6px 0 0">A 90-min recording needs a GPU for only a few minutes. A persistent GPU VM costs ~$250–400/mo whether or not anyone uses it; serverless GPU costs roughly <b>$0.03–0.15 per job</b> and nothing at idle. Until you have steady, high concurrent volume, serverless wins on both cost and ops. Revisit a reserved pool only when sustained utilisation makes it cheaper.</p>
+  </div>
+</section>
+
+<section id="arch">
+  <h2><span class="num">02</span> Architecture</h2>
+  <div class="panel">
+<pre>
+  Browser (React SPA)
+      │  HTTPS
+      ▼
+  ┌────────────────────┐        ┌──────────────┐
+  │  FastAPI (web/API) │◄──────►│  PostgreSQL  │  users, subscriptions, jobs, usage
+  │  auth · billing ·  │        └──────────────┘
+  │  quota · presign   │        ┌──────────────┐
+  │                    │◄──────►│  Object store│  uploads + overlays (S3 / R2)
+  └─────────┬──────────┘        └──────────────┘
+            │ enqueue job (job id + input key)
+            ▼
+  ┌────────────────────────────┐     ┌──────────────┐
+  │  Serverless GPU function    │◄───►│   Stripe     │  Checkout, Portal, webhooks
+  │  runs qvp.overlay pipeline  │     └──────────────┘
+  │  (Whisper → align → render) │
+  └─────────┬──────────────────┘
+            │ writes overlay.mov + spans/runs/cuts.json → object store
+            ▼
+     signed download URL → user
+</pre>
+  </div>
+  <p class="small">The GPU function is literally <code>qvp.overlay.pipeline.run_overlay</code> wrapped as a Modal/Replicate entrypoint, with the model baked into the image. The web tier never does heavy work — it handles auth, billing, quota, presigned uploads, and serving results.</p>
+</section>
+
+<section id="flow">
+  <h2><span class="num">03</span> Job lifecycle</h2>
+  <div class="panel">
+    <div class="step"><div class="dot">1</div><div class="b"><h4>Sign up &amp; subscribe</h4><p>Account creation, then Stripe Checkout for a plan. Webhook activates the subscription; no plan → no job submission.</p></div></div>
+    <div class="step"><div class="dot">2</div><div class="b"><h4>Upload</h4><p>Browser uploads audio straight to object storage via a presigned URL (bypasses the API server). Duration checked against the plan's per-file and monthly-minute limits before a job is created.</p></div></div>
+    <div class="step"><div class="dot">3</div><div class="b"><h4>Process</h4><p>API enqueues the serverless GPU job. It runs the pipeline up to detection, writes <code>spans.json</code>. Progress streamed to the browser (SSE/websocket).</p></div></div>
+    <div class="step"><div class="dot">4</div><div class="b"><h4>Review</h4><p>The Phase-3 review screen (ported to React) loads the spans; the user fixes/drops, or it auto-skips when every span is confident. Submit re-derives runs.</p></div></div>
+    <div class="step"><div class="dot">5</div><div class="b"><h4>Render &amp; download</h4><p>GPU function renders + encodes the alpha overlay, uploads it, and the user downloads via a short-lived signed URL. Usage (minutes) is metered to the account.</p></div></div>
+  </div>
+</section>
+
+<section id="data">
+  <h2><span class="num">04</span> Data model &amp; metering</h2>
+<pre><span class="c">-- core tables</span>
+users(id, email, password_hash, created_at, stripe_customer_id)
+subscriptions(id, user_id, stripe_sub_id, plan, status, current_period_end)
+jobs(id, user_id, status, input_key, output_key, duration_s,
+     n_runs, total_recitation_ms, created_at, error)
+usage(id, user_id, period_month, minutes_used, jobs_run)</pre>
+  <p class="small">Quota is enforced at two points: at upload (reject if file or remaining monthly minutes exceed the plan) and at job completion (record minutes in <code>usage</code>). Stripe webhooks keep <code>subscriptions.status</code> authoritative.</p>
+  <h3>Example plans</h3>
+  <table>
+    <thead><tr><th></th><th>Starter</th><th>Creator</th><th>Studio</th></tr></thead>
+    <tbody>
+      <tr><td>Audio / month</td><td>60 min</td><td>300 min</td><td>1200 min</td></tr>
+      <tr><td>Max file length</td><td>30 min</td><td>120 min</td><td>3 hours</td></tr>
+      <tr><td>Output</td><td>WebM alpha, 1080p</td><td>+ ProRes 4444</td><td>+ word-by-word glow, priority queue</td></tr>
+      <tr><td>Result retention</td><td>7 days</td><td>30 days</td><td>90 days</td></tr>
+    </tbody>
+  </table>
+  <p class="small">Numbers illustrative — tune to your GPU cost per minute once measured. Metered/usage-based billing is also an option via Stripe's billing meters if you prefer pay-as-you-go over fixed tiers.</p>
+</section>
+
+<section id="cost">
+  <h2><span class="num">05</span> Cost shape</h2>
+  <table>
+    <thead><tr><th>Component</th><th>Idle</th><th>Per job (~90 min audio)</th></tr></thead>
+    <tbody>
+      <tr><td>Serverless GPU (transcribe + encode)</td><td class="good">$0</td><td class="warn">~$0.05–0.20</td></tr>
+      <tr><td>FastAPI web (small VM / Fly/Render)</td><td>~$5–15/mo</td><td>—</td></tr>
+      <tr><td>PostgreSQL (managed small)</td><td>~$0–15/mo</td><td>—</td></tr>
+      <tr><td>Object storage + egress (S3 / Cloudflare R2)</td><td>~$1–5/mo</td><td>cents</td></tr>
+      <tr><td>Stripe</td><td>$0</td><td>2.9% + 30¢ / charge</td></tr>
+    </tbody>
+  </table>
+  <p class="small">Baseline is roughly <b>$10–40/mo</b> at low volume; marginal cost per job is cents, so margins are healthy at any reasonable subscription price. R2 is attractive for downloads (no egress fees).</p>
+</section>
+
+<section id="roadmap">
+  <h2><span class="num">06</span> Phase 4 build order</h2>
+  <div class="phase"><div class="head"><h3>4a — Pipeline as a service</h3><span class="when">~1 wk</span></div><div class="inner">
+    <ul class="clean"><li>Wrap <code>run_overlay</code> as a serverless GPU entrypoint (Modal), model baked into the image.</li><li>Accept input from / write outputs to object storage; structured status + errors.</li><li>Split into two callables: <code>detect</code> (→ spans) and <code>render</code> (→ overlay) so review fits between them.</li></ul>
+    <p class="small"><b>Deliverable:</b> submit audio → get overlay, fully remote, no local install.</p></div></div>
+  <div class="phase"><div class="head"><h3>4b — Web API + accounts</h3><span class="when">~1.5 wk</span></div><div class="inner">
+    <ul class="clean"><li>FastAPI: auth (email+password, sessions/JWT), presigned uploads, job CRUD, SSE progress.</li><li>Postgres schema; quota checks at upload and completion.</li></ul>
+    <p class="small"><b>Deliverable:</b> authenticated users can run jobs via the API within quota.</p></div></div>
+  <div class="phase"><div class="head"><h3>4c — Stripe billing</h3><span class="when">~1 wk</span></div><div class="inner">
+    <ul class="clean"><li>Checkout + Customer Portal; webhook → subscription state; Stripe Tax on.</li><li>Plan gating middleware; block submission without an active plan.</li></ul>
+    <p class="small"><b>Deliverable:</b> users subscribe and are billed; access is plan-gated.</p></div></div>
+  <div class="phase"><div class="head"><h3>4d — React frontend</h3><span class="when">~1.5 wk</span></div><div class="inner">
+    <ul class="clean"><li>Auth pages, upload + progress, the Phase-3 review screen ported to React, downloads, billing/account.</li></ul>
+    <p class="small"><b>Deliverable:</b> the full product, end to end, in the browser.</p></div></div>
+  <div class="phase"><div class="head"><h3>4e — Hardening</h3><span class="when">~1 wk</span></div><div class="inner">
+    <ul class="clean"><li>Rate limits, abuse guards (reject non-Quran/over-length early), retries, result retention per plan, observability.</li></ul>
+    <p class="small"><b>Deliverable:</b> ready for real users.</p></div></div>
+</section>
+
+<section id="risks">
+  <h2><span class="num">07</span> Risks</h2>
+  <table>
+    <thead><tr><th>Risk</th><th>Mitigation</th></tr></thead>
+    <tbody>
+      <tr><td>GPU cold starts add latency</td><td>Modal keeps images warm; show queued/processing UI; pre-warm on upload.</td></tr>
+      <tr><td>Sales-tax/VAT obligations (Stripe ≠ MoR)</td><td>Enable Stripe Tax; revisit Paddle/Lemon Squeezy if admin grows.</td></tr>
+      <tr><td>Users upload non-recitation / huge files</td><td>Duration + quota checks at upload; quick language/Quran pre-flight; reject early.</td></tr>
+      <tr><td>Abuse / cost runaway</td><td>Per-plan concurrency + monthly-minute caps; alerts on spend.</td></tr>
+      <tr><td>Copyright / content of recordings</td><td>Clear ToS; users upload their own recordings; retention limits.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  <p><b>Summary.</b> Host the existing Python pipeline as a serverless GPU function, front it with a FastAPI API + React SPA, gate access behind Stripe subscriptions with usage metering, and reuse the Phase-3 review screen. Low idle cost, cents per job, no pipeline rewrite. Build order: pipeline-as-a-service → API + accounts → Stripe → frontend → hardening.</p>
+  <p class="small">Prerequisite before launch: validate detection accuracy on real Taraweeh audio (the open milestone from the core rebuild).</p>
+</footer>
+
+</div>
+</body>
+</html>

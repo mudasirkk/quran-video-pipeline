@@ -18,7 +18,12 @@ DEFAULT_MAX_GAP_MS = 400
 def merge_spans_into_runs(
     spans: list[AyahSpan], max_gap_ms: int = DEFAULT_MAX_GAP_MS
 ) -> list[RecitationRun]:
-    """Group time-ordered ayah spans into uncut recitation runs."""
+    """Group time-ordered ayah spans into uncut recitation runs.
+
+    Spans flagged ``drop`` (e.g. a false positive removed in review) are
+    excluded so they never reach the montage.
+    """
+    spans = [s for s in spans if not s.drop]
     if not spans:
         return []
     ordered = sorted(spans, key=lambda s: s.start_ms)
