@@ -296,10 +296,20 @@ def apply_effects(
         print(f"  Using pre-loaded audio (skipping disk read)")
     print(f"  Duration: {len(audio) / 1000:.1f}s")
 
-    # Extract noise profile from silence segments
-    noise_profile = extract_noise_profile(audio, segments)
-    if noise_profile is not None:
-        print("  Extracted noise profile from silence segment")
+    # Noise profile: prefer an editor-selected region; otherwise auto-extract
+    # from the longest silence segment.
+    noise_profile = None
+    noise_region = config.get("audio_effects", {}).get("noise_region")
+    if noise_region and noise_region.get("end_ms", 0) > noise_region.get("start_ms", 0):
+        ns = max(0, int(noise_region["start_ms"]))
+        ne = min(len(audio), int(noise_region["end_ms"]))
+        if ne > ns:
+            noise_profile, _ = audio_to_numpy(audio[ns:ne])
+            print("  Using editor-selected noise region")
+    if noise_profile is None:
+        noise_profile = extract_noise_profile(audio, segments)
+        if noise_profile is not None:
+            print("  Extracted noise profile from silence segment")
 
     # Log active effects
     active = []

@@ -474,21 +474,24 @@ def _build_config_from_ui(payload: dict) -> dict:
     if payload.get("theme"):
         cfg["visuals"]["theme"] = payload["theme"]
 
-    # Effects mode: "recommended" = noise reduction + loudness normalization only
+    # Multiple recordings (each edited individually in the audio editor).
+    cfg.setdefault("audio_effects", {})
+    inputs = payload.get("input_audios")
+    if isinstance(inputs, list) and inputs:
+        cfg["input_audios"] = inputs
+        cfg["input_audio"] = cfg.get("input_audio") or inputs[0]
+
+    # Interactive audio editor (replaces the Audacity step) — on by default.
+    # The editor opens every run and lets the user dial in effects with live
+    # preview, starting from the full effect set in config.example.yaml.
+    interactive = payload.get("interactive_audio", True)
+    cfg["audio_effects"]["interactive"] = bool(interactive)
+
     effects = payload.get("effects", "recommended")
-    if effects == "none":
-        cfg.setdefault("audio_effects", {})["universal"] = {"enabled": False}
-    else:
-        cfg.setdefault("audio_effects", {})["universal"] = {
-            "enabled": True,
-            "noise_reduction": {"enabled": True},
-            "highpass_filter": {"enabled": False},
-            "compressor": {"enabled": False},
-            "eq": {"enabled": False},
-            "reverb": {"enabled": False},
-            "limiter": {"enabled": False},
-            "loudness": {"enabled": True, "target_lufs": -16.0},
-        }
+    if effects == "none" and not interactive:
+        cfg["audio_effects"]["universal"] = {"enabled": False}
+    # When interactive, keep the full base universal so the editor has every
+    # control populated; the user's choices override it via the checkpoint.
 
     # Review mode: skip all review checkpoints.  The user already picked
     # the theme on the Project screen and the pipeline should run

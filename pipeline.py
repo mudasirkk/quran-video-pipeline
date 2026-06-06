@@ -94,6 +94,73 @@ def _save_json(config, filename, data):
     print(f"  Saved checkpoint: {path} ({len(data)} {label})")
 
 
+def _audio_editor_enabled(config):
+    """The interactive audio editor opens on every run when enabled.
+
+    Gated by its own ``audio_effects.interactive`` flag (set true by the web UI,
+    independent of ``review.mode`` which governs the segment/ayah checkpoints).
+    The CLI leaves it off by default so headless runs don't block on a browser.
+    """
+    return bool(config.get("audio_effects", {}).get("interactive", False))
+
+
+def run_audio_editor(config, segments, raw_audio):
+    """Checkpoint 1.5 — interactive audio editor (replaces the Audacity step).
+
+    Presents every attached recording for individual effect tuning with live
+    preview, then applies the chosen params to the pipeline config so the
+    downstream Stage 1.5 render uses them. Resumable via ``audio_effects.json``.
+    """
+    from qvp.audio.effects_chain import resolve_effects_config
+    from qvp.ui.pipeline_bridge import run_checkpoint
+
+    recordings = config.get("input_audios") or [config.get("input_audio")]
+    recordings = [r for r in recordings if r]
+    primary = config.get("input_audio") or (recordings[0] if recordings else None)
+
+    rec_meta = []
+    for path in recordings:
+        meta = {"path": path, "name": os.path.basename(path), "primary": path == primary}
+        if path == primary and raw_audio is not None:
+            meta["duration_ms"] = len(raw_audio)
+        rec_meta.append(meta)
+
+    silence_regions = [
+        {"start_ms": s["start_ms"], "end_ms": s["end_ms"]}
+        for s in (segments or []) if s.get("type") == "silence"
+    ]
+
+    data = {
+        "recordings": rec_meta,
+        "primary": primary,
+        "effects": resolve_effects_config(config),
+        "silence_regions": silence_regions,
+    }
+
+    result = run_checkpoint("audio_editor", config, data) or {}
+
+    # Apply the user's tuned params back into the config.
+    edited = result.get("effects")
+    if edited is not None:
+        config.setdefault("audio_effects", {})["universal"] = edited
+        # A tuned single profile supersedes any reciter override for this run.
+        config["audio_effects"].pop("reciter", None)
+    noise_region = result.get("noise_region")
+    if noise_region:
+        config.setdefault("audio_effects", {})["noise_region"] = noise_region
+    per_recording = result.get("per_recording")
+    if per_recording:
+        config["audio_effects"]["per_recording"] = per_recording
+
+    # Persist for --stage resume.
+    _save_json(config, "audio_effects.json", {
+        "effects": config.get("audio_effects", {}).get("universal", {}),
+        "noise_region": config.get("audio_effects", {}).get("noise_region"),
+        "per_recording": config.get("audio_effects", {}).get("per_recording"),
+    })
+    return config
+
+
 def _assign_rakat_to_ayahs(ayah_timelines, rakat_boundaries):
     """Tag each ayah with its rakat number by matching timestamps against
     the detected rakat boundaries.
@@ -163,6 +230,11 @@ def run_pipeline(config, start_stage=1):
         from qvp.audio.silence import detect_silence
         segments = detect_silence(config, audio=raw_audio)
         print(f"  -> Found {len(segments)} segments")
+
+    # ── Checkpoint 1.5: Interactive Audio Editor ────────────
+    if start_stage <= 1 and _audio_editor_enabled(config):
+        print("\n  [PAUSE] Awaiting audio editing (Checkpoint 1.5)...")
+        config = run_audio_editor(config, segments, raw_audio)
 
     # ── Stage 1.5: Audio Effects ────────────────────────────
     if start_stage <= 1:
@@ -461,6 +533,11 @@ def run_pipeline_v2(config, start_stage=1):
         # Lightweight silence scan for noise profile only (not for segmentation)
         from qvp.audio.silence import detect_silence
         segments = detect_silence(config, audio=raw_audio)
+
+        # Checkpoint 1.5: interactive audio editor (replaces the Audacity step)
+        if _audio_editor_enabled(config):
+            print("\n  [PAUSE] Awaiting audio editing (Checkpoint 1.5)...")
+            config = run_audio_editor(config, segments, raw_audio)
 
         from qvp.audio.effects_chain import apply_effects
         processed_audio, processed_audio_path = apply_effects(
