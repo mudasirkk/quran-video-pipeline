@@ -44,7 +44,9 @@ multi-checkpoint pipeline has been removed; the codebase is now just the
 - [x] Submit persists spans.json and re-derives runs.json + cuts.json
 - [x] Confidence-gated auto-skip (`needs_review`); CLI `python -m qvp.overlay.review`
 - [x] `drop` flag on AyahSpan; merge excludes dropped spans
-- [ ] (later) Wire review as a blocking checkpoint inside `run_overlay`
+- [x] Pipeline split into `run_detect` / `run_render` (review fits between)
+- [x] Wire review into the CLI: `qvp overlay <audio> --review`
+      (detect → browser review → render) via `serve_until_finish`
 
 ## Phase 4 — Paid hosted platform  (plan: docs/phase4-paid-platform-plan.html)
 Decisions: Stripe billing · serverless GPU (recommended) · FastAPI + React (recommended)
