@@ -120,8 +120,13 @@ def _save(path: str, data) -> None:
 # ---- Flask app --------------------------------------------------------
 
 
-def create_app(out_dir: str, threshold: float = DEFAULT_THRESHOLD):
-    """Build the Flask review app bound to ``out_dir``."""
+def create_app(out_dir: str, threshold: float = DEFAULT_THRESHOLD, finish_event=None):
+    """Build the Flask review app bound to ``out_dir``.
+
+    ``finish_event`` (a ``threading.Event``) is set when the user clicks
+    "Finish & render", so :func:`serve_until_finish` can return control to a
+    waiting CLI.
+    """
     from flask import Flask, abort, jsonify, render_template_string, request, send_file
 
     app = Flask(__name__)
@@ -153,6 +158,12 @@ def create_app(out_dir: str, threshold: float = DEFAULT_THRESHOLD):
             abort(400, "expected JSON body with a 'spans' list")
         return jsonify(apply_edits(out_dir, edited))
 
+    @app.post("/api/finish")
+    def finish():
+        if finish_event is not None:
+            finish_event.set()
+        return jsonify({"ok": True})
+
     @app.get("/audio")
     def audio():
         path = _source_audio(out_dir)
@@ -163,13 +174,52 @@ def create_app(out_dir: str, threshold: float = DEFAULT_THRESHOLD):
     return app
 
 
+def serve_until_finish(
+    out_dir: str,
+    port: int = 5055,
+    threshold: float = DEFAULT_THRESHOLD,
+    open_browser: bool = True,
+) -> None:
+    """Serve the review screen and block until the user clicks Finish.
+
+    Runs the Flask app on a background thread so the main thread can wait on
+    the finish event, then shuts the server down and returns — letting a CLI
+    continue to the render stage. Ctrl-C also returns (keeping current spans).
+    """
+    import threading
+
+    from werkzeug.serving import make_server
+
+    finished = threading.Event()
+    app = create_app(out_dir, threshold, finish_event=finished)
+    server = make_server("127.0.0.1", port, app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    url = f"http://127.0.0.1:{port}/"
+    print(f"  Review screen: {url}")
+    print("  Edit spans, then click 'Finish & render' (or Ctrl-C to skip).")
+    if open_browser:
+        import webbrowser
+
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+
+    try:
+        finished.wait()
+    except KeyboardInterrupt:
+        print("  Review interrupted — continuing with current spans.")
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+
+
 def serve(
     out_dir: str,
     port: int = 5055,
     threshold: float = DEFAULT_THRESHOLD,
     open_browser: bool = True,
 ) -> None:
-    """Launch the review server (blocking)."""
+    """Launch the review server standalone (blocking, no finish signal)."""
     app = create_app(out_dir, threshold)
     url = f"http://127.0.0.1:{port}/"
     print(f"  Review screen: {url}  (Ctrl-C to stop)")
@@ -212,7 +262,8 @@ _PAGE = """<!doctype html>
 <header>
   <h1>Review recitation spans</h1>
   <div><span class="pill">conf &lt; {{threshold}} flagged</span>
-    <button class="primary" onclick="save()">Save &amp; re-derive</button>
+    <button onclick="save()">Save &amp; re-derive</button>
+    <button class="primary" onclick="finish()">Finish &amp; render</button>
     <span id="status"></span></div>
 </header>
 <div class="wrap">
@@ -263,6 +314,11 @@ async function save(){
   const d=await r.json();
   $('#status').textContent=`saved · ${d.n_runs} runs · ${d.total_recitation}`;
   load();
+}
+async function finish(){
+  await save();
+  await fetch('/api/finish',{method:'POST'});
+  $('#status').textContent='rendering… you can close this tab';
 }
 load();
 </script></body></html>"""

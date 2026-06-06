@@ -114,6 +114,18 @@ def test_endpoints(tmp_path):
     assert client.post("/api/spans", json={"nope": 1}).status_code == 400
 
 
+def test_finish_endpoint_sets_event(tmp_path):
+    import threading
+
+    _write_spans(tmp_path, [_span(1, 1, 0, 1000)])
+    ev = threading.Event()
+    app = create_app(str(tmp_path), finish_event=ev)
+    client = app.test_client()
+    assert ev.is_set() is False
+    assert client.post("/api/finish").get_json()["ok"] is True
+    assert ev.is_set() is True
+
+
 def load_from(span_dicts):
     from qvp.overlay.review import _span_from_dict
 
