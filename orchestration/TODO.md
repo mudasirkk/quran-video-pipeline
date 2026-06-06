@@ -5,33 +5,31 @@
 ## Interactive Audio Editor (replaces Audacity step)
 
 Approved plan: `orchestration/audio-editor-implementation-plan.html`
-Decisions: D1 hybrid preview · D2 open every run + multi-recording (each edited
-individually) · D3 audiowaveform binary for peaks · D4 replace batch Stage 1.5 ·
-D5 add treble + bass + normalize (alongside existing reverb + loudness).
+Decisions: D1 hybrid preview · D2 open every run + multi-recording · D3
+audiowaveform binary for peaks · D4 replace batch Stage 1.5 · D5 add
+treble + bass + normalize.
 
-### Phase A — Backend foundations
-- [ ] A1. New effects: bass (low shelf), treble (high shelf), peak-normalize — `qvp/audio/effects.py` + chain + config + tests
-- [ ] A2. Waveform peaks: `qvp/audio/peaks.py` (audiowaveform binary, numpy fallback) + test
-- [ ] A3. Routes: `/api/audio/peaks`, `/api/audio/raw` (range), `/api/audio/preview` (windowed exact render) + test
+### Done
+- [x] A1. Effects: bass/treble shelves + peak-normalize (effects + chain + config + tests)
+- [x] A2. `qvp/audio/peaks.py` (audiowaveform + numpy fallback) + tests
+- [x] A3. Routes `/api/audio/{peaks,raw,preview}` + path allowlist + tests
+- [x] B1-B5. AudioEditorScreen.jsx (waveform, regions, sliders, undo/redo, A/B),
+       audioGraph.js Web Audio preview, noise-sample region, multi-recording tabs
+- [x] C1. `audio_editor` checkpoint in pipeline.py (v1 + v2), audio_effects.json resume
+- [x] C2. apply_effects honors editor noise_region; UI config builder front-door
+- [x] C3. ProcessingScreen route + ProjectScreen multi-file attach
+- [x] D2. Docs (CLAUDE.md architecture + checkpoint)
 
-### Phase B — Editor front-end
-- [ ] B1. Vendor wavesurfer.js v7 + plugins; render waveform from precomputed peaks
-- [ ] B2. Layer-1 Web Audio graph (`audioGraph.js`) live slider->AudioParam
-- [ ] B3. `ReviewAudioEditorScreen` control surface (all effects, presets, undo/redo, A/B, exact preview)
-- [ ] B4. Noise-sample region (seed from silence) -> `y_noise`
-- [ ] B5. Multi-recording tabs — edit each attached recording individually in one session
-
-### Phase C — Pipeline wiring
-- [ ] C1. New `"audio_editor"` checkpoint in pipeline.py (v1 + v2), opens every run, writes `audio_effects.json` for resume
-- [ ] C2. Replace batch Stage 1.5: editor params drive `apply_effects`; multi-recording render
-- [ ] C3. ProcessingScreen stage + route mapping; ProjectScreen multi-file attach
-
-### Phase D — Polish & ship
-- [ ] D1. Presets from reciter profiles; LUFS measured readout
-- [ ] D2. Docs (CLAUDE.md, config comments); remove Audacity from workflow notes
-- [ ] D3. End-to-end manual run + resume verification
+### Remaining (needs the user's machine — GPU/ffmpeg/browser, not available in CI sandbox)
+- [ ] Install BBC `audiowaveform` binary on the target machine (peaks fall back to
+      numpy until then) — see https://github.com/bbc/audiowaveform
+- [ ] Optional: vendor wavesurfer.js into static/ for fully-offline use (currently
+      loaded from unpkg CDN, same as the existing React/Babel scripts)
+- [ ] D3. End-to-end manual run on a real recording + `--stage` resume verification
+- [ ] D1 polish: presets from reciter profiles; live measured-LUFS readout
 
 ### Known scope note
-Full *downstream* multi-recording pipeline (transcription/video per recording) is
-larger than the audio-editing ask. This feature makes the **editing** fully
-multi-recording; downstream consumption of multiple processed tracks is a follow-up.
+This feature makes the **audio editing** fully multi-recording (each recording
+edited individually, effects rendered per-recording). The **downstream** pipeline
+(transcription/rakat/video) still consumes the primary recording; per-recording
+downstream processing is a separate, larger follow-up.

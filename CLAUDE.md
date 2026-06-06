@@ -31,6 +31,9 @@ The pipeline is 5 stages, orchestrated by `pipeline.py`. Each stage reads its pr
 
 ```
 Stage 1   qvp/audio/silence.py        -> segments.json
+          [Checkpoint 1.5: interactive audio editor — waveform, live effect
+           tuning, A/B preview; replaces the manual Audacity step. Gated by
+           audio_effects.interactive. -> audio_effects.json]
 Stage 1.5 qvp/audio/effects_chain.py  -> processed audio file
 Stage 2   qvp/transcribe/whisper_runner.py (or whisperx_runner.py)
           qvp/transcribe/rakat_detector.py -> classified_segments.json, rakat_boundaries.json
@@ -45,12 +48,12 @@ Stage 5   qvp/compose/assembler.py     -> output/*.mp4 (one per rakat set)
 ```
 
 **Key packages:**
-- `qvp/audio/` - Silence detection, audio effects chain (pedalboard, noisereduce, pyloudnorm)
+- `qvp/audio/` - Silence detection, audio effects chain (pedalboard, noisereduce, pyloudnorm; effects include noise reduction, highpass, bass/treble shelves, compressor, parametric EQ, reverb, limiter, peak-normalize, LUFS loudness), waveform peaks for the editor (`peaks.py`)
 - `qvp/transcribe/` - Whisper transcription, rakat detection, ayah fuzzy matching (constraint-propagated against PyQuran's 6,236 verses), DTW word alignment, mistake-resilient visual tracking
 - `qvp/quran/` - Quran text API/cache, Arabic normalization, verse index, word-level database
 - `qvp/visuals/` - Frame rendering (Pillow), Arabic text shaping (arabic-reshaper + python-bidi), word highlight glow sweep, transitions. 8 built-in theme YAMLs in `qvp/visuals/themes/`
 - `qvp/compose/` - FFmpeg video encoding (disk mode: frames-to-video, pipe mode: direct render-to-ffmpeg)
-- `qvp/ui/` - Flask server for 3 browser-based review checkpoints + live theme editor (flask-socketio). Auto-review logic bypasses checkpoints when confidence exceeds threshold
+- `qvp/ui/` - Flask server (React SPA via CDN + Babel, SSE) for the interactive audio editor (Checkpoint 1.5: wavesurfer waveform, Web Audio live preview, `/api/audio/{peaks,raw,preview}`) + 3 review checkpoints + live theme editor. Auto-review logic bypasses checkpoints when confidence exceeds threshold
 - `installer/` - Windows installer (Inno Setup) and Tkinter GUI launcher with setup/project wizards
 
 **Data flow pattern:** Each stage produces JSON checkpoint files saved to the output directory. Cross-stage data is passed via Python objects when running sequentially, or loaded from checkpoints when resuming. All config is driven by `config.yaml` (see `config.example.yaml` for all options).
