@@ -84,6 +84,42 @@ def apply_eq(samples: np.ndarray, sample_rate: int, cfg: dict) -> np.ndarray:
     return board(samples, sample_rate)
 
 
+def apply_bass(samples: np.ndarray, sample_rate: int, cfg: dict) -> np.ndarray:
+    """Bass tone control — low-shelf filter (boost/cut lows)."""
+    from pedalboard import LowShelfFilter, Pedalboard
+
+    gain_db = cfg.get("gain_db", 0.0)
+    if gain_db == 0:
+        return samples
+
+    board = Pedalboard([
+        LowShelfFilter(
+            cutoff_frequency_hz=cfg.get("cutoff_hz", 200),
+            gain_db=gain_db,
+            q=cfg.get("q", 0.707),
+        )
+    ])
+    return board(samples, sample_rate)
+
+
+def apply_treble(samples: np.ndarray, sample_rate: int, cfg: dict) -> np.ndarray:
+    """Treble tone control — high-shelf filter (boost/cut highs)."""
+    from pedalboard import HighShelfFilter, Pedalboard
+
+    gain_db = cfg.get("gain_db", 0.0)
+    if gain_db == 0:
+        return samples
+
+    board = Pedalboard([
+        HighShelfFilter(
+            cutoff_frequency_hz=cfg.get("cutoff_hz", 4000),
+            gain_db=gain_db,
+            q=cfg.get("q", 0.707),
+        )
+    ])
+    return board(samples, sample_rate)
+
+
 def apply_reverb(samples: np.ndarray, sample_rate: int, cfg: dict) -> np.ndarray:
     """Add subtle reverb."""
     from pedalboard import Pedalboard, Reverb
@@ -106,3 +142,20 @@ def apply_limiter(samples: np.ndarray, sample_rate: int, cfg: dict) -> np.ndarra
         Limiter(threshold_db=cfg.get("threshold_db", -1.0))
     ])
     return board(samples, sample_rate)
+
+
+def peak_normalize(samples: np.ndarray, sample_rate: int, cfg: dict) -> np.ndarray:
+    """Peak normalization — scale so the loudest sample hits ``target_db`` dBFS.
+
+    Distinct from LUFS loudness normalization: this is a simple linear gain
+    to a target peak (Audacity's "Normalize"), useful as a final headroom
+    stage. ``sample_rate`` is accepted for a uniform processor signature.
+    """
+    target_db = cfg.get("target_db", -1.0)
+    peak = float(np.max(np.abs(samples))) if samples.size else 0.0
+    if peak <= 0:
+        return samples
+
+    target_amp = 10.0 ** (target_db / 20.0)
+    gain = target_amp / peak
+    return (samples * gain).astype(np.float32)

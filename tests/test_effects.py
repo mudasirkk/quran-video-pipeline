@@ -15,11 +15,14 @@ import pytest
 from pydub import AudioSegment
 
 from qvp.audio.effects import (
+    apply_bass,
     apply_compressor,
     apply_eq,
     apply_highpass,
     apply_limiter,
     apply_reverb,
+    apply_treble,
+    peak_normalize,
     reduce_noise,
 )
 from qvp.audio.effects_chain import (
@@ -700,3 +703,70 @@ class TestApplyEffects:
         assert isinstance(result_audio, AudioSegment)
         assert len(result_audio) > 0
         assert os.path.exists(result_path)
+
+
+# ─── Bass / Treble tone controls (low/high shelf) ─────────────────────
+
+
+def test_bass_boost_increases_low_energy():
+    """A positive bass gain should raise low-frequency energy."""
+    low = make_numpy_tone(500, freq=100, volume=0.2)
+    boosted = apply_bass(low, 44100, {"gain_db": 9.0, "cutoff_hz": 200})
+    assert boosted.shape == low.shape
+    assert boosted.dtype == np.float32
+    assert np.max(np.abs(boosted)) > np.max(np.abs(low))
+
+
+def test_bass_zero_gain_is_passthrough():
+    x = make_numpy_tone(200, freq=300)
+    assert np.allclose(apply_bass(x, 44100, {"gain_db": 0.0}), x)
+
+
+def test_treble_cut_reduces_high_energy():
+    """A negative treble gain should lower high-frequency energy."""
+    high = make_numpy_tone(500, freq=8000, volume=0.2)
+    cut = apply_treble(high, 44100, {"gain_db": -9.0, "cutoff_hz": 4000})
+    assert cut.shape == high.shape
+    assert cut.dtype == np.float32
+    assert np.max(np.abs(cut)) < np.max(np.abs(high))
+
+
+def test_treble_zero_gain_is_passthrough():
+    x = make_numpy_tone(200, freq=3000)
+    assert np.allclose(apply_treble(x, 44100, {"gain_db": 0.0}), x)
+
+
+# ─── Peak normalization ───────────────────────────────────────────────
+
+
+def test_peak_normalize_hits_target_db():
+    x = make_numpy_tone(300, freq=440, volume=0.05)  # quiet
+    out = peak_normalize(x, 44100, {"target_db": -1.0})
+    peak_db = 20 * np.log10(np.max(np.abs(out)))
+    assert abs(peak_db - (-1.0)) < 0.05
+
+
+def test_peak_normalize_silence_is_safe():
+    x = np.zeros(1000, dtype=np.float32)
+    out = peak_normalize(x, 44100, {"target_db": -1.0})
+    assert np.array_equal(out, x)  # no divide-by-zero blowup
+
+
+# ─── Chain wiring ─────────────────────────────────────────────────────
+
+
+def test_new_effects_registered_in_chain():
+    keys = [k for k, _ in EFFECTS_CHAIN]
+    assert "bass" in keys
+    assert "treble" in keys
+    # ordering: tone controls sit after highpass, before compressor
+    assert keys.index("highpass_filter") < keys.index("bass") < keys.index("compressor")
+
+
+def test_process_audio_applies_normalize_post_step():
+    cfg = {"normalize": {"enabled": True, "target_db": -1.0}}
+    audio = make_tone(500, freq=440, volume_dbfs=-20)  # quiet
+    out = process_audio(audio, cfg)
+    samples, sr = audio_to_numpy(out)
+    peak_db = 20 * np.log10(np.max(np.abs(samples)))
+    assert peak_db > -3.0  # was lifted toward the -1 dB target

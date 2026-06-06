@@ -54,6 +54,16 @@ audio_effects:
     highpass_filter:
       enabled: true
       cutoff_hz: 80             # Remove low rumble below this frequency
+    bass:                       # Bass tone control (low-shelf)
+      enabled: false
+      cutoff_hz: 200            # Shelf below this frequency
+      gain_db: 0.0              # + boost / - cut (0 = off)
+      q: 0.707
+    treble:                     # Treble tone control (high-shelf)
+      enabled: false
+      cutoff_hz: 4000           # Shelf above this frequency
+      gain_db: 0.0              # + boost / - cut (0 = off)
+      q: 0.707
     compressor:
       enabled: true
       threshold_db: -20
@@ -74,9 +84,12 @@ audio_effects:
     limiter:
       enabled: true
       threshold_db: -1.0        # Prevent clipping
+    normalize:                  # Peak normalization (Audacity-style "Normalize")
+      enabled: false
+      target_db: -1.0           # Scale loudest sample to this dBFS peak
     loudness:
       enabled: true
-      target_lufs: -16          # YouTube/streaming standard
+      target_lufs: -16          # YouTube/streaming standard (perceived loudness)
 
   # Per-reciter overrides (only specify what differs from universal)
   # reciter: "universal"        # Use this to select which profile, or "universal" for defaults

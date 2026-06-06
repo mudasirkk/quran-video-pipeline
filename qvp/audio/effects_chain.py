@@ -16,20 +16,26 @@ import numpy as np
 from pydub import AudioSegment
 
 from qvp.audio.effects import (
+    apply_bass,
     apply_compressor,
     apply_eq,
     apply_highpass,
     apply_limiter,
     apply_reverb,
+    apply_treble,
+    peak_normalize,
     reduce_noise,
 )
 from qvp.audio.normalize import normalize_loudness
 
 # Ordered effects chain: (config_key, processor_function).
-# Loudness normalization is handled separately after this chain.
+# Peak-normalize and loudness normalization are handled separately after
+# this chain (they need the post-effects signal to measure against).
 EFFECTS_CHAIN = [
     ("noise_reduction", reduce_noise),
     ("highpass_filter", apply_highpass),
+    ("bass", apply_bass),
+    ("treble", apply_treble),
     ("compressor", apply_compressor),
     ("eq", apply_eq),
     ("reverb", apply_reverb),
@@ -174,9 +180,10 @@ def _has_any_enabled(effects_config: dict) -> bool:
         cfg = effects_config.get(key)
         if cfg is not None and cfg.get("enabled", True):
             return True
-    loudness = effects_config.get("loudness")
-    if loudness is not None and loudness.get("enabled", True):
-        return True
+    for post_key in ("normalize", "loudness"):
+        cfg = effects_config.get(post_key)
+        if cfg is not None and cfg.get("enabled", True):
+            return True
     return False
 
 
@@ -219,6 +226,12 @@ def process_audio(
             samples = processor_fn(samples, sample_rate, effect_cfg)
 
         # Ensure consistent dtype after each step
+        samples = np.asarray(samples, dtype=np.float32)
+
+    # Peak normalization (Audacity-style "Normalize" to a target peak dBFS)
+    normalize_cfg = effects_config.get("normalize")
+    if normalize_cfg is not None and normalize_cfg.get("enabled", True):
+        samples = peak_normalize(samples, sample_rate, normalize_cfg)
         samples = np.asarray(samples, dtype=np.float32)
 
     # Loudness normalization (separate from the pedalboard chain)
@@ -294,8 +307,10 @@ def apply_effects(
         cfg = effects_config.get(key)
         if cfg is not None and cfg.get("enabled", True):
             active.append(key)
-    if effects_config.get("loudness", {}).get("enabled", True):
-        active.append("loudness")
+    for post_key in ("normalize", "loudness"):
+        cfg = effects_config.get(post_key)
+        if cfg is not None and cfg.get("enabled", True):
+            active.append(post_key)
     print(f"  Effects chain: {' -> '.join(active)}")
 
     reciter = config.get("audio_effects", {}).get("reciter")
