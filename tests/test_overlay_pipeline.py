@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("pyquran")
 
 from qvp.overlay.corpus import load_corpus
-from qvp.overlay.pipeline import run_overlay
+from qvp.overlay.pipeline import run_detect, run_overlay, run_render, runs_for_render
 
 
 def _stream(text, t):
@@ -86,3 +86,50 @@ def test_run_overlay_no_recitation(tmp_path):
     )
     assert summary["n_runs"] == 0
     assert json.loads((tmp_path / "runs.json").read_text()) == []
+
+
+def test_run_detect_reports_needs_review(tmp_path):
+    corpus = load_corpus()
+    stream = _build_two_rakats(corpus)
+    summary = run_detect("fake.m4a", out_dir=str(tmp_path), word_stream=stream)
+    assert summary["n_runs"] == 2
+    assert "overlay" not in summary  # detect never renders
+    assert summary["needs_review"] is False  # synthetic stream is high-confidence
+    assert (tmp_path / "spans.json").exists()
+
+
+def test_runs_for_render_reflects_reviewed_spans(tmp_path):
+    """render reads spans.json, so dropping a span there changes the montage."""
+    corpus = load_corpus()
+    run_detect("fake.m4a", out_dir=str(tmp_path), word_stream=_build_two_rakats(corpus))
+    assert len(runs_for_render(str(tmp_path))) == 2
+    # Simulate a reviewer dropping every span in the first rakat.
+    spans = json.loads((tmp_path / "spans.json").read_text())
+    for s in spans:
+        if s["surah"] == 1 and s["start_ms"] < 10_000:
+            s["drop"] = True
+    (tmp_path / "spans.json").write_text(json.dumps(spans, ensure_ascii=False))
+    assert len(runs_for_render(str(tmp_path))) == 1  # first rakat removed
+
+
+def test_run_render_wiring(tmp_path, monkeypatch):
+    """run_render rebuilds runs and calls the encoder (encode/cut stubbed)."""
+    import qvp.overlay.pipeline as pl
+
+    corpus = load_corpus()
+    run_detect("p.m4a", out_dir=str(tmp_path), word_stream=_build_two_rakats(corpus))
+
+    captured = {}
+
+    def fake_encode(runs, out_path, **kw):
+        captured["n_runs"] = len(runs)
+        captured["out"] = out_path
+        return out_path
+
+    # cut_audio_montage would need ffmpeg/pydub; encode would need ffmpeg.
+    monkeypatch.setattr(pl, "cut_audio_montage", lambda *a, **k: a[-1])
+    monkeypatch.setattr("qvp.overlay.encode.encode_overlay", fake_encode)
+
+    out = run_render(str(tmp_path), str(tmp_path / "overlay.mov"), audio_path="p.m4a")
+    assert out["overlay"].endswith("overlay.mov")
+    assert captured["n_runs"] == 2

@@ -1,11 +1,15 @@
 """Overlay pipeline orchestrator.
 
-The whole product in one linear pass:
+The whole product in one linear pass, split into two re-runnable stages so a
+human review (or a cloud job boundary) can sit between them:
 
-    transcribe → align → merge runs → (review) → render → encode montage
+    detect:  transcribe → align → merge runs   (writes spans/runs/cuts.json)
+    render:  load (reviewed) spans → cut audio → encode alpha montage
 
-Each step writes a JSON checkpoint so it can be re-run independently, but
-the user only ever runs one command (see :mod:`qvp.overlay.cli`).
+``run_overlay`` chains them for the one-command local flow; the hosted
+platform (Phase 4) calls ``run_detect`` → review → ``run_render`` as separate
+serverless steps. Each stage writes JSON checkpoints so it is independently
+re-runnable.
 """
 
 from __future__ import annotations
@@ -61,6 +65,111 @@ def build_runs(spans: list[AyahSpan]) -> list[RecitationRun]:
     return runs
 
 
+def _source_audio(out_dir: str, fallback: str | None = None) -> str | None:
+    """Resolve the original audio path: explicit fallback, else cuts.json source."""
+    if fallback:
+        return fallback
+    cuts = os.path.join(out_dir, "cuts.json")
+    if os.path.exists(cuts):
+        with open(cuts, encoding="utf-8") as f:
+            return json.load(f).get("source")
+    return None
+
+
+# ---- Stage 1: detect --------------------------------------------------
+
+
+def run_detect(
+    audio_path: str | None,
+    *,
+    out_dir: str = "output",
+    word_stream: list[dict] | None = None,
+    config: dict | None = None,
+) -> dict:
+    """Transcribe + locate recitation; write spans/runs/cuts checkpoints.
+
+    No rendering. Returns a summary including ``needs_review`` so a caller
+    can decide whether to show the review screen before rendering.
+    """
+    os.makedirs(out_dir, exist_ok=True)
+
+    if word_stream is None:
+        word_stream = transcribe(audio_path, out_dir, config)
+
+    spans = locate_recitation(word_stream)
+    _save(os.path.join(out_dir, "spans.json"), [s.to_dict() for s in spans])
+
+    runs = build_runs(spans)
+    _save(os.path.join(out_dir, "runs.json"), [r.to_dict() for r in runs])
+
+    edl = build_edl(audio_path or "", runs)
+    _save(os.path.join(out_dir, "cuts.json"), edl)
+
+    from qvp.overlay.review import needs_review
+
+    return {
+        "audio": audio_path,
+        "n_spans": sum(1 for s in spans if not s.drop),
+        "n_runs": len(runs),
+        "total_recitation": edl["total_recitation"],
+        "needs_review": needs_review(spans),
+        "spans": os.path.join(out_dir, "spans.json"),
+        "runs": os.path.join(out_dir, "runs.json"),
+        "cuts": os.path.join(out_dir, "cuts.json"),
+    }
+
+
+# ---- Stage 2: render --------------------------------------------------
+
+
+def runs_for_render(out_dir: str) -> list[RecitationRun]:
+    """Rebuild recitation runs from the (possibly reviewed) ``spans.json``.
+
+    ``spans.json`` is the single source of truth: the review screen writes
+    edits there, so rendering always reflects the latest human decisions.
+    """
+    path = os.path.join(out_dir, "spans.json")
+    with open(path, encoding="utf-8") as f:
+        spans = [AyahSpan.from_dict(d) for d in json.load(f)]
+    return build_runs(spans)
+
+
+def run_render(
+    out_dir: str,
+    out_path: str = "overlay.mov",
+    *,
+    fps: int = 30,
+    opts: RenderOptions | None = None,
+    audio_path: str | None = None,
+) -> dict:
+    """Render + encode the alpha overlay from the detected/reviewed runs.
+
+    Reads ``spans.json`` (post-review), cuts the recitation audio to match,
+    and encodes the montage. Returns a summary with the ``overlay`` path.
+    """
+    opts = opts or RenderOptions()
+    runs = runs_for_render(out_dir)
+    if not runs:
+        return {"overlay": None, "n_runs": 0}
+
+    from qvp.overlay.encode import encode_overlay
+
+    source = _source_audio(out_dir, audio_path)
+    rec_audio = None
+    if source:
+        rec_audio = os.path.join(out_dir, "recitation_audio.m4a")
+        try:
+            cut_audio_montage(source, runs, rec_audio)
+        except Exception:
+            rec_audio = None  # encode a silent overlay if audio cutting fails
+
+    encode_overlay(runs, out_path, fps=fps, opts=opts, audio_path=rec_audio)
+    return {"overlay": out_path, "n_runs": len(runs)}
+
+
+# ---- One-shot local flow ----------------------------------------------
+
+
 def run_overlay(
     audio_path: str,
     out_path: str = "overlay.mov",
@@ -72,7 +181,7 @@ def run_overlay(
     do_encode: bool = True,
     config: dict | None = None,
 ) -> dict:
-    """Run the full overlay pipeline.
+    """Run detect then render in one pass (the local one-command flow).
 
     Args:
         audio_path: input prayer recording.
@@ -81,54 +190,21 @@ def run_overlay(
         fps: overlay frame rate.
         opts: render options.
         word_stream: skip transcription by supplying words directly (tests).
-        do_encode: when False, stop after writing checkpoints (no ffmpeg).
+        do_encode: when False, stop after detection (no ffmpeg).
         config: optional pipeline config passed to the transcriber.
 
     Returns:
-        A summary dict with the checkpoint paths and run/span counts.
+        A summary dict with checkpoint paths, counts, and the overlay path.
     """
-    os.makedirs(out_dir, exist_ok=True)
     opts = opts or RenderOptions()
+    summary = run_detect(
+        audio_path, out_dir=out_dir, word_stream=word_stream, config=config
+    )
+    summary["overlay"] = None
 
-    # 1. Transcribe (or accept a provided stream).
-    if word_stream is None:
-        word_stream = transcribe(audio_path, out_dir, config)
-
-    # 2. Align → spans.
-    spans = locate_recitation(word_stream)
-    _save(os.path.join(out_dir, "spans.json"), [s.to_dict() for s in spans])
-
-    # 3. Merge into runs + derive rakats.
-    runs = build_runs(spans)
-    _save(os.path.join(out_dir, "runs.json"), [r.to_dict() for r in runs])
-
-    # 4. cuts.json EDL so the user can re-trim their own footage.
-    edl = build_edl(audio_path, runs)
-    _save(os.path.join(out_dir, "cuts.json"), edl)
-
-    summary = {
-        "audio": audio_path,
-        "n_spans": len(spans),
-        "n_runs": len(runs),
-        "total_recitation": edl["total_recitation"],
-        "spans": os.path.join(out_dir, "spans.json"),
-        "runs": os.path.join(out_dir, "runs.json"),
-        "cuts": os.path.join(out_dir, "cuts.json"),
-        "overlay": None,
-    }
-
-    if not do_encode or not runs:
+    if not do_encode or summary["n_runs"] == 0:
         return summary
 
-    # 5. Trim the recitation audio to match the montage, then encode.
-    from qvp.overlay.encode import encode_overlay
-
-    rec_audio = os.path.join(out_dir, "recitation_audio.m4a")
-    try:
-        cut_audio_montage(audio_path, runs, rec_audio)
-    except Exception:
-        rec_audio = None  # encode silent overlay if audio cutting unavailable
-
-    encode_overlay(runs, out_path, fps=fps, opts=opts, audio_path=rec_audio)
-    summary["overlay"] = out_path
+    rendered = run_render(out_dir, out_path, fps=fps, opts=opts, audio_path=audio_path)
+    summary["overlay"] = rendered["overlay"]
     return summary
