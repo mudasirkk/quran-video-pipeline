@@ -73,6 +73,7 @@ class AyahSpan:
     word_count: int = 0  # canonical words in this ayah
     matched_words: int = 0  # how many were matched in the audio
     text: str = ""  # canonical Arabic (for rendering)
+    drop: bool = False  # excluded from the montage (set in review)
 
     @property
     def duration_ms(self) -> int:

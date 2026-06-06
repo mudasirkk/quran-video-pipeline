@@ -20,6 +20,9 @@ Pillow>=10.0                 # RGBA frame rendering
 arabic-reshaper              # Arabic glyph shaping (optional but recommended)
 python-bidi                  # RTL reordering for Arabic (optional but recommended)
 
+# === Review screen (Phase 3) ===
+flask                        # local single-page span review server
+
 # === Config ===
 pyyaml                       # YAML config parsing
 

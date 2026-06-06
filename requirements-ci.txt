@@ -9,4 +9,5 @@ Pillow>=10.0       # RGBA frame rendering
 requests           # imported transitively by qvp.quran
 arabic-reshaper    # exercise the real Arabic shaping path in render tests
 python-bidi
+flask              # review-screen endpoint tests (Flask test client)
 pytest
