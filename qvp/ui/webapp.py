@@ -191,6 +191,62 @@ def create_app() -> Flask:
         ok = pipeline_bridge.submit_checkpoint(payload)
         return jsonify({"ok": ok})
 
+    # ── Audio editor: waveform peaks, raw range-serve, windowed preview ─
+    @app.route("/api/audio/peaks")
+    def audio_peaks():
+        path = request.args.get("path", "")
+        if not _is_allowed_audio(path):
+            return jsonify({"error": "Audio path not permitted"}), 403
+        try:
+            pps = int(request.args.get("pps", 20))
+        except (TypeError, ValueError):
+            pps = 20
+        pps = max(1, min(pps, 200))
+        try:
+            from qvp.audio.peaks import compute_peaks
+            return jsonify(compute_peaks(path, pixels_per_second=pps))
+        except FileNotFoundError:
+            return jsonify({"error": "File not found"}), 404
+        except Exception as exc:  # pragma: no cover - defensive
+            return jsonify({"error": str(exc)}), 500
+
+    @app.route("/api/audio/raw")
+    def audio_raw():
+        from flask import send_file
+
+        path = request.args.get("path", "")
+        if not _is_allowed_audio(path):
+            return jsonify({"error": "Audio path not permitted"}), 403
+        p = Path(path)
+        if not p.is_file():
+            return jsonify({"error": "File not found"}), 404
+        mime = _audio_mimetype(p.suffix)
+        # conditional=True enables HTTP range requests so the browser fetches
+        # only the played portion of a long recording.
+        return send_file(str(p.resolve()), mimetype=mime, conditional=True)
+
+    @app.route("/api/audio/preview", methods=["POST"])
+    def audio_preview():
+        from flask import send_file
+
+        payload = request.get_json(silent=True) or {}
+        path = payload.get("path", "")
+        if not _is_allowed_audio(path):
+            return jsonify({"error": "Audio path not permitted"}), 403
+        if not Path(path).is_file():
+            return jsonify({"error": "File not found"}), 404
+        try:
+            buf = _render_preview(
+                path,
+                start_ms=int(payload.get("start_ms", 0)),
+                end_ms=int(payload.get("end_ms", 0)),
+                effects=payload.get("effects") or {},
+                noise_region=payload.get("noise_region"),
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            return jsonify({"error": str(exc)}), 500
+        return send_file(buf, mimetype="audio/wav", download_name="preview.wav")
+
     # ── File upload (for ProjectScreen drop-zone) ───────────────────
     @app.route("/api/upload", methods=["POST"])
     def upload():
@@ -287,6 +343,96 @@ def create_app() -> Flask:
         return jsonify({})
 
     return app
+
+
+# ─── Audio editor helpers ───────────────────────────────────────────────
+
+_AUDIO_MIMETYPES = {
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
+    ".aac": "audio/aac", ".ogg": "audio/ogg", ".opus": "audio/opus",
+    ".flac": "audio/flac", ".webm": "audio/webm", ".wma": "audio/x-ms-wma",
+}
+
+
+def _audio_mimetype(suffix: str) -> str:
+    return _AUDIO_MIMETYPES.get(suffix.lower(), "application/octet-stream")
+
+
+def _is_allowed_audio(path: str) -> bool:
+    """Allowlist audio paths the editor may read.
+
+    Permits files inside the uploads dir or the configured output dir, or any
+    path explicitly listed as a project recording (input_audio / input_audios).
+    Prevents the editor endpoints from being used to read arbitrary files.
+    """
+    if not path:
+        return False
+    try:
+        resolved = Path(path).resolve()
+    except (OSError, ValueError):
+        return False
+
+    cfg = pipeline_bridge.get_config() or {}
+    explicit = []
+    if cfg.get("input_audio"):
+        explicit.append(cfg["input_audio"])
+    explicit.extend(cfg.get("input_audios", []) or [])
+    for item in explicit:
+        try:
+            if Path(item).resolve() == resolved:
+                return True
+        except (OSError, ValueError):
+            continue
+
+    roots = [_UPLOADS_DIR.resolve()]
+    out_dir = cfg.get("output", {}).get("directory")
+    if out_dir:
+        try:
+            roots.append(Path(out_dir).resolve())
+        except (OSError, ValueError):
+            pass
+    for root in roots:
+        try:
+            resolved.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+def _render_preview(path: str, start_ms: int, end_ms: int,
+                    effects: dict, noise_region: dict | None):
+    """Render a short window of *path* through the real effects chain.
+
+    Returns an in-memory WAV (BytesIO). This calls the SAME process_audio()
+    used by the final Stage 1.5 render, so the preview is a faithful excerpt of
+    the final output (modulo whole-file LUFS, which is approximate on a window).
+    """
+    import io
+
+    from pydub import AudioSegment
+
+    from qvp.audio.effects_chain import audio_to_numpy, process_audio
+
+    audio = AudioSegment.from_file(path)
+    if end_ms <= start_ms:
+        end_ms = len(audio)
+    start_ms = max(0, start_ms)
+    end_ms = min(len(audio), end_ms)
+    window = audio[start_ms:end_ms]
+
+    noise_profile = None
+    if noise_region and effects.get("noise_reduction", {}).get("enabled"):
+        ns = max(0, int(noise_region.get("start_ms", 0)))
+        ne = min(len(audio), int(noise_region.get("end_ms", 0)))
+        if ne > ns:
+            noise_profile, _ = audio_to_numpy(audio[ns:ne])
+
+    processed = process_audio(window, effects, noise_profile)
+    buf = io.BytesIO()
+    processed.export(buf, format="wav")
+    buf.seek(0)
+    return buf
 
 
 # ─── Config builder ─────────────────────────────────────────────────────
