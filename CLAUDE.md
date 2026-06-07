@@ -27,6 +27,11 @@ python -m qvp.overlay.cli prayer.m4a --no-translation
 python -m qvp.overlay.cli prayer.m4a --audio-edit       # clean up audio in browser first (replaces Audacity)
 python -m qvp.overlay.cli --word-stream output/word_stream.json --no-encode  # re-run detection only
 
+# Batch: 2+ recordings (or a folder) → one overlay each, sequential,
+# isolated in output/<slug>/, streamed as each finalizes (qvp/overlay/batch.py)
+python -m qvp.overlay.cli night1.m4a night2.m4a --out-dir output
+python -m qvp.overlay.cli recordings/ --webm
+
 # Tests
 pytest tests/                                  # all
 pytest tests/test_overlay_aligner.py -v        # the accuracy core
@@ -48,6 +53,14 @@ transcribe → align to Quran corpus → merge recitation runs → render RGBA �
 | Render transparent frames | `qvp/overlay/render.py` | RGBA frames (piped) |
 | Encode alpha video | `qvp/overlay/encode.py` | `overlay.mov` / `.webm` |
 | Orchestrate + CLI | `qvp/overlay/pipeline.py`, `cli.py` | `spans.json`, `runs.json`, `cuts.json`, overlay |
+| Batch many recordings | `qvp/overlay/batch.py` | one overlay per recording under `output/<slug>/` |
+
+**Batch mode:** passing 2+ recordings (or a folder) to the CLI runs them through
+`run_overlay` **sequentially**, each in its own `output/<slug>/` subdir so the
+fixed checkpoint filenames never collide. `run_batch` takes `on_item_start` /
+`on_item_done` callbacks so results stream as each overlay finalizes; one bad
+recording is marked `error` and the batch continues. The corpus is `lru_cache`d,
+so it loads once and is reused across the whole batch.
 
 **Data model** (`qvp/overlay/spans.py`): `Word` → `AyahSpan` → `RecitationRun`,
 all JSON-serializable; `build_edl` emits the `cuts.json` edit-decision list.
