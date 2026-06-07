@@ -24,6 +24,7 @@ pip install -r requirements.txt
 python -m qvp.overlay.cli prayer.m4a -o overlay.mov     # ProRes 4444 alpha
 python -m qvp.overlay.cli prayer.m4a --webm             # VP9 alpha
 python -m qvp.overlay.cli prayer.m4a --no-translation
+python -m qvp.overlay.cli prayer.m4a --audio-edit       # clean up audio in browser first (replaces Audacity)
 python -m qvp.overlay.cli --word-stream output/word_stream.json --no-encode  # re-run detection only
 
 # Batch: 2+ recordings (or a folder) → one overlay each, sequential,
@@ -80,6 +81,13 @@ dropped — that *is* the skip-non-recitation behaviour.
 - `qvp/quran/` — Quran text (`pyquran`), Arabic normalization
   (`text_utils.normalize_arabic`, used pervasively for matching), English
   translations and word DB (`api.py`, `word_db.py`).
+- `qvp/audio/` — optional audio cleanup that replaces the Audacity step. An
+  interactive single-page browser editor (`editor.py`, mirrors `review.py`) with
+  a waveform, effect sliders (denoise/highpass/bass/treble/compressor/EQ/reverb/
+  limiter/normalize/loudness via pedalboard + noisereduce + pyloudnorm), exact
+  server-rendered A/B preview, and saveable named presets (`presets.py`,
+  account-ready). `cli.py --audio-edit` runs it, then cleans the full file
+  before transcription so the cleaned audio also feeds the montage.
 
 **Output is a trimmed montage:** the overlay's length equals total recitation
 time; `cuts.json` lists the original-timeline in/out of each kept run so you
