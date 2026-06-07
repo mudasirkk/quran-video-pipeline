@@ -9,5 +9,14 @@ Pillow>=10.0       # RGBA frame rendering
 requests           # imported transitively by qvp.quran
 arabic-reshaper    # exercise the real Arabic shaping path in render tests
 python-bidi
-flask              # review-screen endpoint tests (Flask test client)
+flask              # review-screen + audio-editor endpoint tests (Flask test client)
+
+# Audio cleanup / editor tests (real DSP on synthetic WAVs — no ffmpeg/Whisper).
+numpy
+pydub
+pedalboard
+noisereduce
+pyloudnorm
+soundfile
+
 pytest

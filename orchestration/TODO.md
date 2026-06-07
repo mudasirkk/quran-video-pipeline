@@ -63,3 +63,21 @@ Decisions: Stripe billing · serverless GPU (recommended) · FastAPI + React (re
 ## Open milestone (blocks production)
 - [ ] Validate detection accuracy on real Taraweeh audio (needs sample + Whisper deps)
 
+## Audio cleanup / editor for the overlay pipeline (replaces Audacity)
+Branch `claude/overlay-audio-editor`. Approved: interactive browser editor only
+(no headless config default) + saveable named presets (local now, account-ready
+for Phase 4). Cleaned audio is applied before transcription AND feeds the montage.
+- [x] `qvp/audio/effects.py` — denoise/highpass/bass/treble/compressor/EQ/reverb/limiter/peak-normalize/loudness
+- [x] `qvp/audio/effects_chain.py` — `process_audio()` + `clean_file(src,dst,cfg)` + `load_audio` + default config
+- [x] `qvp/audio/peaks.py` — waveform peaks (audiowaveform binary + numpy/soundfile fallback)
+- [x] `qvp/audio/presets.py` — named presets store (save/list/apply/delete); built-ins + per-account JSON
+- [x] `qvp/audio/editor.py` — one Flask page (mirrors review.py): waveform + sliders + exact A/B preview + presets + Finish
+- [x] Wire into `cli.py` (`--audio-edit` → editor → clean full file → run on cleaned audio)
+- [x] requirements(+ci): numpy/pydub/pedalboard/noisereduce/pyloudnorm/soundfile
+- [x] Tests (effects/peaks/presets/editor, 30) + ruff + full pytest (98) green
+
+Remaining (needs the user's machine — browser/GPU/ffmpeg, not CI sandbox):
+- [ ] End-to-end run on a real recording (`--audio-edit`) + verify cleaned audio in the montage
+- [ ] Optional: install BBC `audiowaveform` binary (peaks fall back to numpy until then)
+- [ ] Optional: vendor wavesurfer.js for fully-offline use (currently unpkg CDN)
+

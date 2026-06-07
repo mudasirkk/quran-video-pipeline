@@ -1,6 +1,7 @@
 """Single-command CLI for the transparent ayah overlay.
 
     python -m qvp.overlay.cli prayer.m4a -o overlay.mov
+    python -m qvp.overlay.cli prayer.m4a --audio-edit     # clean up audio in browser first
     python -m qvp.overlay.cli prayer.m4a --review        # verify spans in browser first
     python -m qvp.overlay.cli prayer.m4a --webm --no-translation
     python -m qvp.overlay.cli --word-stream output/word_stream.json --no-encode
@@ -13,10 +14,34 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from qvp.overlay.pipeline import run_detect, run_overlay, run_render
 from qvp.overlay.render import RenderOptions
+
+
+def _edit_and_clean(audio: str, out_dir: str, port: int) -> str:
+    """Open the audio editor, then clean the full file with the chosen effects.
+
+    Returns the cleaned audio path, or the original *audio* if the user skipped
+    the editor (Ctrl-C).
+    """
+    from qvp.audio.editor import serve_until_finish as edit_audio
+    from qvp.audio.effects_chain import clean_file
+
+    chosen = edit_audio(audio, port=port)
+    if chosen is None:
+        print("  Audio editing skipped — using the original recording.")
+        return audio
+
+    cleaned = os.path.join(out_dir, "cleaned_audio.wav")
+    print("  Cleaning audio with the chosen effects…")
+    clean_file(
+        audio, cleaned, chosen.get("effects"), noise_region=chosen.get("noise_region")
+    )
+    print(f"  Cleaned audio → {cleaned}")
+    return cleaned
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -60,6 +85,13 @@ def main(argv: list[str] | None = None) -> int:
         help="open the browser review screen to verify spans before rendering",
     )
     p.add_argument("--review-port", type=int, default=5055)
+    p.add_argument(
+        "--audio-edit",
+        action="store_true",
+        help="open the browser audio editor to clean up the recording first "
+        "(denoise / EQ / loudness / reverb), replacing the Audacity step",
+    )
+    p.add_argument("--audio-edit-port", type=int, default=5056)
     args = p.parse_args(argv)
 
     if not args.audio and not args.word_stream:
@@ -76,11 +108,18 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.word_stream, encoding="utf-8") as f:
             word_stream = json.load(f)
 
+    # Audio-edit flow: clean the recording in the browser editor first, then run
+    # the rest of the pipeline on the cleaned audio (better transcription + a
+    # cleaned recitation montage). Skipped when re-running from a word stream.
+    audio_path = args.audio
+    if args.audio_edit and args.audio and not args.word_stream:
+        audio_path = _edit_and_clean(args.audio, args.out_dir, args.audio_edit_port)
+
     # Review flow: detect → browser review (blocks until Finish) → render.
     # Otherwise the one-shot run_overlay (detect → render) is used.
     if args.review and not args.no_encode:
         summary = run_detect(
-            args.audio,
+            audio_path,
             out_dir=args.out_dir,
             word_stream=word_stream,
             config=None,
@@ -94,12 +133,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         serve_until_finish(args.out_dir, port=args.review_port)
         rendered = run_render(
-            args.out_dir, out, fps=args.fps, opts=opts, audio_path=args.audio
+            args.out_dir, out, fps=args.fps, opts=opts, audio_path=audio_path
         )
         summary["overlay"] = rendered["overlay"]
     else:
         summary = run_overlay(
-            args.audio,
+            audio_path,
             out,
             out_dir=args.out_dir,
             fps=args.fps,

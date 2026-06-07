@@ -20,8 +20,15 @@ Pillow>=10.0                 # RGBA frame rendering
 arabic-reshaper              # Arabic glyph shaping (optional but recommended)
 python-bidi                  # RTL reordering for Arabic (optional but recommended)
 
-# === Review screen (Phase 3) ===
-flask                        # local single-page span review server
+# === Audio cleanup / editor (replaces the Audacity step) ===
+numpy                        # array ops for the effects chain + waveform peaks
+pedalboard                   # Spotify's studio-quality effects (EQ, comp, reverb, shelves)
+noisereduce                  # spectral-gating noise removal
+pyloudnorm                   # EBU R128 loudness normalization
+soundfile                    # WAV/FLAC I/O + chunked waveform-peak reads
+
+# === Review screen + audio editor (Flask) ===
+flask                        # local single-page span review + audio editor server
 
 # === Config ===
 pyyaml                       # YAML config parsing
