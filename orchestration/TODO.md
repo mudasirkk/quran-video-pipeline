@@ -1,10 +1,17 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
-## App audit + deployment-readiness report (branch `claude/app-audit-deployment-e25kvh`)
-Requested directly by user (request itself is the approved plan).
-- [ ] Parallel audits: core pipeline · supporting layers/security · tests/CI run · deployment readiness
-- [ ] Synthesize findings into `docs/app-audit-report.html` (improvements + deploy verdict)
-- [ ] Commit + push to `claude/app-audit-deployment-e25kvh`
+## Audit follow-ups (full report: `docs/app-audit-report.html`, 2026-06-11)
+Verdict: NOT deploy-ready. Blockers, in recommended order:
+- [ ] Render: wrap/auto-fit long ayahs (clip at 1920px today); show tashkeel text
+- [ ] Encode: per-container audio codec (`--webm` + audio always fails on hardcoded AAC)
+- [ ] Pipeline: invalidate `word_stream.json` cache on source change (wrong-recording bug)
+- [ ] Wire translations into `run_render` (currently never rendered)
+- [ ] Surface ffmpeg/audio-cut errors instead of swallowing (silent-overlay bug)
+- [ ] Aligner: count only real matches in confidence; clamp negative-duration spans
+- [ ] Packaging: build-system + deps + `qvp` entry point; declare `requests`;
+      wire or delete config.yaml; resolve pedalboard GPLv3 vs MIT
+- [ ] Harden: HTTPS + schema-validated Quran fetch; Origin/Host guard on Flask apps
+- [ ] Delete dead code: `qvp/quran/verse_index.py`; wire or defer `dhikr.py` labels
 
 Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
 Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /

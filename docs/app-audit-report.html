@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QVP — Application Audit &amp; Deployment-Readiness Report</title>
+<style>
+  :root {
+    --ink: #1a1f2e; --muted: #5a6378; --line: #e3e6ee; --bg: #f7f8fb;
+    --card: #ffffff; --accent: #0e7c66;
+    --crit: #c0392b; --high: #d35400; --med: #b7950b; --low: #5a6378; --good: #0e7c66;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); line-height: 1.55; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; }
+  header { border-bottom: 3px solid var(--accent); padding-bottom: 18px; margin-bottom: 28px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 0.95rem; }
+  h2 { font-size: 1.25rem; margin: 40px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 1.02rem; margin: 24px 0 8px; }
+  p, li { font-size: 0.94rem; }
+  code { background: #eef0f6; padding: 1px 5px; border-radius: 4px; font-size: 0.86em;
+         font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0; background: var(--card);
+          font-size: 0.9rem; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #eef0f6; font-weight: 600; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.75rem;
+          font-weight: 700; color: #fff; white-space: nowrap; }
+  .crit { background: var(--crit); } .high { background: var(--high); }
+  .med  { background: var(--med); }  .low  { background: var(--low); }
+  .good { background: var(--good); }
+  .verdict { background: #fdf3ef; border: 2px solid var(--crit); border-radius: 10px;
+             padding: 18px 22px; margin: 22px 0; }
+  .verdict h2 { border: none; margin: 0 0 8px; padding: 0; color: var(--crit); }
+  .okbox { background: #eef8f4; border: 1px solid var(--good); border-radius: 10px;
+           padding: 14px 18px; margin: 16px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 16px 20px; margin: 14px 0; }
+  .score { font-weight: 700; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 0.82rem;
+           border-top: 1px solid var(--line); padding-top: 14px; }
+  ul { padding-left: 22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Quran Video Pipeline — Application Audit &amp; Deployment Readiness</h1>
+  <div class="sub">Audited 2026-06-11 · branch <code>claude/app-audit-deployment-e25kvh</code> ·
+  four parallel audits: core pipeline · supporting layers &amp; security · test suite (executed) · deployment readiness</div>
+</header>
+
+<div class="verdict">
+  <h2>Verdict: NOT ready to deploy</h2>
+  <p><strong>As a distributable local tool — close, but not yet.</strong> The architecture is sound
+  and all 111 tests pass, but four user-visible product defects (clipped long ayahs, broken
+  <code>--webm</code> audio, a stale-transcript cache that can silently process the wrong recording,
+  and translations that never render), plus a non-installable package, a dead documented config file,
+  a GPLv3 dependency conflicting with the MIT license, and — by the project's own roadmap — detection
+  accuracy that has <em>never been validated on real Taraweeh audio</em>, all stand in the way.
+  Estimated effort to "shareable local tool": <strong>~1–2 weeks of focused fixes</strong>.</p>
+  <p><strong>As a hosted paid platform (Phase 4) — a separate, well-scoped ~6-week effort</strong>,
+  credible because the code anticipates it (<code>run_detect</code>/<code>run_render</code> split,
+  batch isolation, JSON checkpoints), but gated on the accuracy-validation milestone and on
+  confirming commercial licensing of the Tarteel/IJyad Whisper models and the Sahih International
+  translation.</p>
+</div>
+
+<h2>Executive summary</h2>
+<p>QVP is a <strong>solid late-prototype</strong> with an unusually well-designed core: the
+anchor-seeded, recursive Smith–Waterman alignment against a flat 77k-word Quran corpus is the right
+algorithm for the problem, the implementation's traceback and recursion termination were verified
+correct, the data model is clean, and heavy dependencies are lazily imported. Security posture is
+good for a local tool — no shell injection, no unsafe deserialization, no secrets in the repo or
+its history, and both Flask servers bind <code>127.0.0.1</code> with debug off.</p>
+<p>The problems cluster exactly where synthetic testing ends and real-world use begins: rendering
+real (long) ayahs, encoding real (webm/audio) outputs, processing a <em>second</em> recording,
+and reporting errors instead of swallowing them. Several findings would contaminate the planned
+real-audio validation milestone itself, so they should be fixed first.</p>
+
+<h2>Scorecard</h2>
+<table>
+  <tr><th>Area</th><th>Score</th><th>Summary</th></tr>
+  <tr><td>Architecture &amp; data model</td><td class="score">A−</td>
+      <td>Clean linear pipeline, JSON checkpoints, re-runnable stages, lazy imports, correct core algorithm.</td></tr>
+  <tr><td>Correctness on real inputs</td><td class="score">C</td>
+      <td>Long-ayah clipping, webm audio failure, stale cache, inflated confidence, no tashkeel, dead translation path.</td></tr>
+  <tr><td>Error handling &amp; observability</td><td class="score">C−</td>
+      <td>ffmpeg death = bare <code>BrokenPipeError</code>; audio-cut failures silently produce silent videos; zero logging.</td></tr>
+  <tr><td>Security (local-tool threat model)</td><td class="score">B</td>
+      <td>No injection/deserialization sins; loopback-only servers. Gaps: HTTP Quran fetch, no CSRF/Origin checks, CDN JS without SRI.</td></tr>
+  <tr><td>Tests &amp; CI</td><td class="score">B−</td>
+      <td>111/111 pass in 2 s, ruff clean, CI green on 3.11/3.12 — but aligner tested only on synthetic self-derived streams; CLI and encode paths at 0%.</td></tr>
+  <tr><td>Packaging &amp; distribution</td><td class="score">D</td>
+      <td>Not pip-installable; documented <code>config.yaml</code> is dead; GPL dep vs MIT license; unpinned deps; <code>requests</code> undeclared.</td></tr>
+  <tr><td>Hosted-platform readiness (Phase 4)</td><td class="score">Not started</td>
+      <td>0 of 5 Phase-4 items built; architecture is ready for it, operations (auth, storage, logging, quotas) are not.</td></tr>
+</table>
+
+<h2>Verified facts</h2>
+<div class="okbox">
+  <ul>
+    <li><strong>Tests:</strong> <code>pytest tests/</code> → <strong>111 passed, 0 failed, 0 skipped (1.98 s)</strong> on Python 3.11.15.</li>
+    <li><strong>Lint:</strong> <code>ruff check .</code> → all checks passed; <code>ruff format --check</code> → 39 files already formatted.</li>
+    <li><strong>CI:</strong> <code>.github/workflows/ci.yml</code> (lint + pytest on 3.11/3.12) matches local runs and would pass.</li>
+    <li><strong>Secrets:</strong> none found in code, scripts, docs, or git history. <code>.gitignore</code> is sane.</li>
+    <li><strong>Network exposure:</strong> review and editor servers bind <code>127.0.0.1</code> only, debug mode off.</li>
+    <li><strong>Subprocess hygiene:</strong> all calls use argument lists; no <code>shell=True</code>, <code>eval</code>, or <code>pickle</code> anywhere.</li>
+  </ul>
+</div>
+
+<h2>Deploy blockers</h2>
+<p>These are the findings that gate any release, even an informal one. The first five are also
+prerequisites for the real-audio validation milestone — without them, validation results would be
+misleading.</p>
+<table>
+  <tr><th>Sev</th><th>Finding</th><th>Where</th><th>Fix</th></tr>
+  <tr><td><span class="pill crit">CRITICAL</span></td>
+      <td><strong>Long ayahs render clipped.</strong> Text is drawn as one centered 72 px line with no
+      wrapping or width-fit; any ayah wider than 1920 px (most beyond ~10–12 words; 2:282 is ~128 words)
+      is cropped on both sides. Affects a large fraction of real recitation.</td>
+      <td><code>qvp/overlay/render.py:149-153, 202-217</code></td>
+      <td>Measure with <code>textbbox</code>; wrap to multiple lines and/or auto-shrink font to fit width minus margin.</td></tr>
+  <tr><td><span class="pill crit">CRITICAL</span></td>
+      <td><strong><code>--webm</code> with audio always fails.</strong> <code>-c:a aac</code> is hardcoded for all
+      containers, but the WebM muxer only accepts Vorbis/Opus — encode dies at header write, surfacing
+      as a bare <code>BrokenPipeError</code>.</td>
+      <td><code>qvp/overlay/encode.py:74</code></td>
+      <td>Select audio codec per container (<code>libopus</code> for webm, <code>aac</code> for mov) in <code>CODECS</code>.</td></tr>
+  <tr><td><span class="pill crit">CRITICAL</span></td>
+      <td><strong>Stale-transcript cache processes the wrong recording.</strong> <code>word_stream.json</code> reuse is
+      keyed only on <code>out_dir</code> (CLI default: always <code>output/</code>). Recording B silently aligns
+      recording A's transcript. Also defeats <code>--audio-edit</code>: re-runs reuse the <em>uncleaned</em> transcript.</td>
+      <td><code>qvp/overlay/pipeline.py:43-46</code>, <code>cli.py:73-76</code></td>
+      <td>Store source path + size/mtime (or hash) + model name with the cache; invalidate on mismatch and print when reusing.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Translations never render.</strong> <code>encode_overlay</code> is never given a translations dict, so
+      <code>--no-translation</code> and the advertised English line are no-ops; the <code>en-sahih</code> download is fetched but unused.</td>
+      <td><code>qvp/overlay/pipeline.py:166</code>, <code>encode.py:95,105</code></td>
+      <td>In <code>run_render</code>, build <code>{span.ref: translation}</code> via <code>qvp/quran/api.py</code> and pass it through.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Rendered Quran text has no tashkeel.</strong> <code>pq.quran.get_sura()</code> defaults to
+      <code>with_tashkeel=False</code>, so the flagship overlay shows undiacritized scripture.</td>
+      <td><code>qvp/overlay/corpus.py:94-96</code></td>
+      <td>Store the tashkeel form in <code>verse_text</code> for display; keep the normalized form for matching tokens.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Not pip-installable.</strong> <code>pyproject.toml</code> has no <code>[build-system]</code>, no
+      <code>dependencies</code>, no package discovery, no entry point — <code>pip install .</code> fails; only
+      <code>git clone</code> + <code>python -m</code> works, while the CLI pretends a <code>qvp overlay</code> command exists.</td>
+      <td><code>pyproject.toml</code></td>
+      <td>Add build-system, dependencies, <code>packages.find include=["qvp*"]</code>, and a <code>qvp</code> console script.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Documented <code>config.yaml</code> does nothing.</strong> README tells users to set the Whisper model
+      there; setup scripts copy it; no code reads it (<code>pyyaml</code> is declared but never imported). There is
+      currently <em>no way</em> to change the Whisper model.</td>
+      <td><code>README.md:90-91</code>, <code>qvp/overlay/cli.py:142</code></td>
+      <td>Wire a <code>--config</code>/<code>--model</code> flag, or delete the file and the README paragraph.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>License conflict: <code>pedalboard</code> is GPLv3</strong> (JUCE-based) while the repo is MIT.
+      Distributing the tool with a hard GPL dependency is a compatibility risk. (Server-side Phase-4 use is fine.)</td>
+      <td><code>requirements.txt</code>, <code>LICENSE</code></td>
+      <td>Make the audio editor an optional extra (<code>qvp[audio-edit]</code>) with the GPL noted, or swap for permissive DSP libs.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Quran text fetched over plain HTTP, cached forever, never validated.</strong> A man-in-the-middle or a
+      truncated download can put tampered/corrupt scripture into the cache, which then renders into every future video —
+      uniquely serious for this domain.</td>
+      <td><code>qvp/quran/api.py:26</code>, <code>scripts/fetch_quran_data.sh:14,24</code>, <code>cache.py:53-67</code></td>
+      <td>Switch to <code>https://</code>; validate structure (114 surahs, expected ayah counts) before caching; treat invalid cache as missing.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Accuracy never validated on real audio</strong> — the project's own open milestone. All aligner tests
+      build their streams from the corpus's own verse text, so transcript tokens are byte-identical to corpus tokens;
+      real Whisper output (substitutions, merged/split words, fillers) is unexercised.</td>
+      <td><code>orchestration/TODO.md</code>, <code>tests/test_overlay_aligner.py</code></td>
+      <td>Run 3–5 real Taraweeh recordings (after fixing the blockers above); add a realistically-corrupted word-stream fixture to the suite.</td></tr>
+</table>
+
+<h2>High-priority improvements (pre-validation)</h2>
+<table>
+  <tr><th>Sev</th><th>Finding</th><th>Where</th><th>Fix</th></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>ffmpeg failures surface as bare <code>BrokenPipeError</code></strong> with stderr lost; cleanup in
+      <code>finally</code> can mask the original exception.</td>
+      <td><code>qvp/overlay/encode.py:146-156</code></td>
+      <td>Catch <code>BrokenPipeError</code>/<code>OSError</code> in the write loop; capture stderr and include its tail in the raised error.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Audio-cut failures silently produce a silent video.</strong> A blanket <code>except Exception: rec_audio = None</code>
+      hides missing files and ffmpeg/pydub errors.</td>
+      <td><code>qvp/overlay/pipeline.py:162-164</code></td>
+      <td>Log the exception and report "encoding silent overlay because: …" in the summary.</td></tr>
+  <tr><td><span class="pill high">HIGH</span></td>
+      <td><strong>Confidence scores are inflated.</strong> Corpus-gap pairs (words the reciter never said) and mismatch
+      pairs both count as "matched", overstating the metric that gates span retention and drives review flagging.</td>
+      <td><code>qvp/overlay/aligner.py:321-341, 351</code></td>
+      <td>Count a word as matched only when the transcript token exists and actually matched.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Overlap clamping can create negative-duration spans</strong>, producing unexplained blank frames downstream.</td>
+      <td><code>qvp/overlay/aligner.py:184-188, 369-371</code></td>
+      <td>Clamp with <code>min()</code> and drop spans whose duration collapses to ≤ 0.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong><code>requests</code> is a direct import but undeclared</strong> in <code>requirements.txt</code> (works only because
+      huggingface-hub pulls it in transitively).</td>
+      <td><code>qvp/quran/api.py</code>, <code>requirements.txt</code></td>
+      <td>Declare it.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Empty-folder input crashes deep in the transcriber</strong>; input file existence is never validated.</td>
+      <td><code>qvp/overlay/cli.py:109-131</code></td>
+      <td>After <code>expand_inputs</code>, error cleanly on empty lists and missing paths.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Stale <code>word_stream.json</code> can mask a failed transcription.</strong> The parent keys success solely on
+      file existence and never clears the previous run's file before spawning the worker.</td>
+      <td><code>qvp/transcribe/full_transcriber.py:108-112</code></td>
+      <td>Delete the file before spawning, or write to a temp name and rename on success.</td></tr>
+</table>
+
+<h2>Medium-priority improvements</h2>
+<table>
+  <tr><th>Sev</th><th>Finding</th><th>Where</th><th>Fix</th></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Smith–Waterman is pure Python with full O(m·n) matrices</strong> — a 1,500-token uninterrupted rakat
+      means ~6.7 M Python-int cells (tens of seconds, hundreds of MB); recursion multiplies the cost.</td>
+      <td><code>qvp/overlay/aligner.py:268-293</code></td>
+      <td>Use numpy int32 matrices, or a banded DP around the already-known voted diagonal.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Whole recording decoded into RAM and concatenated quadratically.</strong> A 2-hour Taraweeh ≈ 1 GB+ of
+      PCM via pydub, with O(k·total) copying as the montage grows.</td>
+      <td><code>qvp/overlay/montage.py:70-75</code></td>
+      <td>Build the montage with one ffmpeg invocation (concat demuxer / <code>atrim</code> filter) instead of in-memory pydub.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>No CSRF/Origin protection on the localhost Flask APIs.</strong> Any web page in the user's browser can
+      POST to <code>/api/finish</code> (resuming the pipeline and, in the editor, silently discarding the user's tuning);
+      DNS rebinding extends exposure to all endpoints since Werkzeug does no Host validation.</td>
+      <td><code>qvp/overlay/review.py:161-165</code>, <code>qvp/audio/editor.py:165-173</code></td>
+      <td>Validate <code>Host</code>/<code>Origin</code>, or embed a random token in the page URL and require it on mutating routes.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>wavesurfer.js loaded from unpkg CDN without SRI</strong> — mild supply-chain exposure, and the editor
+      is blank offline despite the "100% local" claim. (Already a known TODO.)</td>
+      <td><code>qvp/audio/editor.py:224-226</code></td>
+      <td>Vendor the JS files or add integrity hashes.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong><code>dhikr.py</code> is dead code</strong> — <code>classify_dhikr</code>/<code>is_dhikr</code> are imported nowhere;
+      the advertised "why was this dropped" labelling never happens. <strong><code>qvp/quran/verse_index.py</code></strong>
+      (226 lines) is likewise dead — zero callers, zero direct tests.</td>
+      <td><code>qvp/overlay/dhikr.py</code>, <code>qvp/quran/verse_index.py</code></td>
+      <td>Wire dhikr labels into <code>run_detect</code> (or defer explicitly); delete <code>verse_index.py</code>.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Basmala aliasing can fabricate rakats.</strong> A basmala before a new surah aligns to 1:1 and can bump
+      the rakat counter shown to the reviewer.</td>
+      <td><code>qvp/overlay/corpus.py</code>, <code>montage.py:51-57</code></td>
+      <td>Require Fatiha continuation (1:2 follows) before incrementing, or label isolated 1:1 spans as basmala.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Coverage blind spots match the risk profile exactly:</strong> <code>cli.py</code> 0%, transcribe layer 0%,
+      <code>encode_overlay</code>/<code>iter_run_frames</code>/<code>cut_audio_montage</code> never executed — the A/V sync guarantee
+      is untested. 42 of 111 tests are mock-echo Quran-API tests of modest value.</td>
+      <td><code>tests/</code></td>
+      <td>Add direct tests for <code>iter_run_frames</code> (needs no ffmpeg) and <code>cli.main</code>; add a <code>word_stream.json</code> schema contract test.</td></tr>
+  <tr><td><span class="pill med">MED</span></td>
+      <td><strong>Unpinned dependencies, no lock file</strong>; <code>torch&gt;=2.0</code> (~2 GB with CUDA wheels) is a hard
+      dependency used only for a conversion fallback; CI never installs the real <code>requirements.txt</code>; no release
+      workflow, type checking, or changelog.</td>
+      <td><code>requirements*.txt</code>, <code>.github/workflows/ci.yml</code></td>
+      <td>Add a lock file; make torch optional; add an install smoke-test CI leg, mypy/pyright, and a release workflow when packaging lands.</td></tr>
+</table>
+
+<h2>Low-priority / hardening</h2>
+<ul>
+  <li><strong>A/V drift:</strong> per-run frame-count rounding vs millisecond-exact audio cuts accumulates ~half a frame per run (<code>encode.py:96-100</code>) — track cumulative frames against cumulative montage time.</li>
+  <li><strong>Font discovery depends on <code>os.getcwd()</code></strong> (<code>render.py:59-85</code>): run from another directory and Arabic silently falls back to an unshapeable default font; <code>_shape</code> also swallows all exceptions with no warning (<code>render.py:105-113</code>).</li>
+  <li><strong>Silently ignored CLI flags:</strong> <code>--review</code> with <code>--no-encode</code>; <code>--audio-edit</code>/<code>--review</code>/<code>-o</code> in batch mode; extra audio files with <code>--word-stream</code> (<code>cli.py</code>). Warn on each.</li>
+  <li><strong>Batch errors discard tracebacks</strong> (<code>batch.py:153-155</code>) and nonexistent paths pass through <code>expand_inputs</code> unchecked.</li>
+  <li><strong>No logging anywhere</strong> in the core — only <code>print()</code>. Required for Phase 4's SSE progress; adopt module-level <code>logging</code> now.</li>
+  <li><strong>Non-atomic JSON writes</strong> (<code>cache.py</code>, <code>presets.py</code>): an interrupted write silently wipes all saved user presets. Write temp + <code>os.replace</code>.</li>
+  <li><strong>No checksum on font downloads</strong>; curl errors swallowed by <code>2&gt;/dev/null</code> (<code>fonts/download_fonts.sh</code>). No pinned HF model revision (<code>model_loader.py:159</code>).</li>
+  <li><strong>Dead code &amp; cruft:</strong> <code>Word.norm</code> never written (<code>spans.py:32</code>); dead n-gram fallback in <code>_seed_window</code> (<code>aligner.py:197-201</code>); unused <code>_TASHKEEL_RE</code>/duplicated <code>_PAUSE_MARKS</code> (<code>word_db.py</code>); editor "▶ Original" button duplicates "Play window" (<code>editor.py:347</code>); <code>normalize_arabic</code> — the matching keystone — has no direct unit tests.</li>
+  <li><strong>README gaps:</strong> never states Python ≥ 3.11; omits real flags (<code>--review</code>, <code>--audio-edit</code>, <code>--fps</code>, <code>--out-dir</code>) and the setup scripts; <code>*.mov</code>/<code>*.webm</code> not gitignored while <code>*.mp4</code> is.</li>
+</ul>
+
+<h2>Licensing &amp; data-rights checklist (blocking for Phase 4 commercial use)</h2>
+<ul>
+  <li><strong>pedalboard</strong> — GPLv3 (see blocker above).</li>
+  <li><strong>Tarteel / IJyad Whisper models</strong> — verify the HF model-card licenses permit commercial hosted use before charging for output produced with them.</li>
+  <li><strong>Sahih International translation</strong> — copyrighted; alquran.cloud redistributes it, but a paid product should confirm rights independently.</li>
+  <li><strong>Quran text (Tanzil-derived)</strong> — Tanzil terms require unmodified text + attribution; add a NOTICE/attribution section.</li>
+  <li><strong>Fonts</strong> — Amiri and Inter are both OFL: clean.</li>
+</ul>
+
+<h2>Phase 4 (hosted platform) gap summary</h2>
+<p>Nothing of Phase 4 exists yet (no FastAPI, auth, billing, object storage, queue, quotas), which
+matches the roadmap. The architecture genuinely anticipates it — the <code>run_detect</code>/<code>run_render</code>
+split fits a job boundary, batch isolation maps to job dirs, and the <code>lru_cache</code>d corpus is ideal for
+warm serverless containers. Pre-work the plan doesn't list: fix the stale-cache bug, replace pydub
+in-memory cutting with streamed ffmpeg, adopt structured logging/progress callbacks, move the
+single-file preset store (<code>~/.qvp/audio_presets.json</code>, hardcoded <code>local</code> account) to a DB, and
+clear the licensing checklist above. The review/editor Flask apps are single-user and
+process-blocking by design — port them per the plan; do not reuse them as-is.</p>
+
+<h2>Recommended sequence</h2>
+<div class="card">
+<ol>
+  <li><strong>Fix the output-correctness blockers</strong> (1–3 days): line wrapping/auto-fit, per-container audio codec, tashkeel display, wire translations, stale-cache invalidation, surface ffmpeg/audio-cut errors.</li>
+  <li><strong>Fix confidence accounting</strong> (matched-word counting, negative-span clamp) — required for trustworthy review flagging.</li>
+  <li><strong>Run the real-audio validation milestone</strong> on 3–5 Taraweeh recordings; turn one into a corrupted-stream test fixture.</li>
+  <li><strong>Packaging pass</strong> (1–2 days): build-system + deps + <code>qvp</code> entry point, declare <code>requests</code>, decide the pedalboard/GPL question, wire or delete <code>config.yaml</code>, lock file, README refresh, delete dead modules.</li>
+  <li><strong>Hardening</strong>: HTTPS + schema-validated Quran fetch, Origin/Host guard on the Flask apps, vendor wavesurfer.js, atomic writes, logging.</li>
+  <li><strong>Then</strong> begin Phase 4 per its plan, with the licensing checklist resolved first.</li>
+</ol>
+</div>
+
+<footer>
+  Generated from four parallel audit passes (core pipeline · supporting layers &amp; security ·
+  executed test suite · deployment readiness) over the full <code>qvp/</code> tree, tests, scripts, CI,
+  and docs. Test and lint results were executed, not estimated. File:line references are to branch
+  <code>claude/app-audit-deployment-e25kvh</code> at the time of audit.
+</footer>
+
+</div>
+</body>
+</html>
