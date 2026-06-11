@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QVP — Launch-Readiness Plan (for review)</title>
+<style>
+  :root {
+    --ink: #1a1f2e; --muted: #5a6378; --line: #e3e6ee; --bg: #f7f8fb;
+    --card: #ffffff; --accent: #0e7c66; --warn: #d35400; --gate: #8e44ad;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); line-height: 1.55; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 24px 80px; }
+  header { border-bottom: 3px solid var(--accent); padding-bottom: 18px; margin-bottom: 28px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 0.95rem; }
+  h2 { font-size: 1.25rem; margin: 40px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 1.02rem; margin: 22px 0 8px; }
+  p, li { font-size: 0.94rem; }
+  code { background: #eef0f6; padding: 1px 5px; border-radius: 4px; font-size: 0.86em;
+         font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0; background: var(--card); font-size: 0.9rem; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #eef0f6; font-weight: 600; }
+  .who { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 0.75rem;
+         font-weight: 700; color: #fff; white-space: nowrap; }
+  .claude { background: var(--accent); } .you { background: var(--warn); } .both { background: #5a6378; }
+  .gatebox { background: #f6effa; border: 2px solid var(--gate); border-radius: 10px; padding: 14px 20px; margin: 18px 0; }
+  .gatebox h3 { color: var(--gate); margin-top: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin: 14px 0; }
+  .rec { background: #eef8f4; border: 1px solid var(--accent); border-radius: 10px; padding: 14px 20px; margin: 16px 0; }
+  ul { padding-left: 22px; }
+  .ms { color: var(--accent); }
+  footer { margin-top: 48px; color: var(--muted); font-size: 0.82rem; border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Launch-Readiness Plan</h1>
+  <div class="sub">Drafted 2026-06-11 for review · builds on <code>docs/app-audit-report.html</code> and
+  <code>docs/phase4-paid-platform-plan.html</code> · status: <strong>awaiting your approval</strong></div>
+</header>
+
+<h2>What "launch" means here (decision #1)</h2>
+<p>Two launches are on the table, and this plan sequences them rather than choosing one:</p>
+<table>
+  <tr><th></th><th>Soft launch — free local tool</th><th>Full launch — paid hosted platform</th></tr>
+  <tr><td><strong>What ships</strong></td>
+      <td>pip-installable <code>qvp</code> CLI + GitHub release, shared with imams/reciters/communities</td>
+      <td>Phase 4: web app with upload → review → download, Stripe billing, serverless GPU</td></tr>
+  <tr><td><strong>Time from today</strong></td><td>~3 weeks</td><td>~10–12 weeks</td></tr>
+  <tr><td><strong>Gated on</strong></td><td>Milestones A–C below</td><td>Everything, incl. licensing (D) and Phase 4 build (E)</td></tr>
+</table>
+<div class="rec">
+  <strong>Recommendation: do both, in that order.</strong> The soft launch costs almost nothing extra —
+  it's the same fixes the paid platform needs anyway — and it buys the two things the paid launch is
+  most starved for: <em>real-world accuracy evidence</em> across many reciters/recordings, and an early
+  user base to convert. The free-local / paid-hosted split is also a clean pricing story (the README
+  already frames it this way).
+</div>
+
+<h2>The path: five milestones, two gates</h2>
+<p><span class="who claude">CLAUDE</span> = I can do it in this repo &nbsp;·&nbsp;
+   <span class="who you">YOU</span> = needs your machine, recordings, accounts, or a business decision &nbsp;·&nbsp;
+   <span class="who both">BOTH</span> = collaborative</p>
+
+<h2 class="ms">Milestone A — Make the output correct <span class="sub">(~1 week · all CLAUDE)</span></h2>
+<p>Every item here is a localized fix identified in the audit; no redesign. These come first because
+several would <em>contaminate the validation gate</em> if left in.</p>
+<table>
+  <tr><th>#</th><th>Task</th><th>Fixes</th></tr>
+  <tr><td>A1</td><td><span class="who claude">CLAUDE</span> Line-wrap + auto-fit long ayahs; render tashkeel text (keep normalized text for matching)</td><td>Clipped ayahs; bare scripture (<code>render.py</code>, <code>corpus.py</code>)</td></tr>
+  <tr><td>A2</td><td><span class="who claude">CLAUDE</span> Per-container audio codec (<code>libopus</code> for webm)</td><td><code>--webm</code> + audio always fails (<code>encode.py:74</code>)</td></tr>
+  <tr><td>A3</td><td><span class="who claude">CLAUDE</span> Transcript-cache invalidation: store source hash/size + model with <code>word_stream.json</code>; clear stale worker output before spawning</td><td>Wrong-recording bug; <code>--audio-edit</code> reusing uncleaned transcript (<code>pipeline.py:43</code>, <code>full_transcriber.py:108</code>)</td></tr>
+  <tr><td>A4</td><td><span class="who claude">CLAUDE</span> Wire translations into <code>run_render</code> (fetch per-span via <code>qvp/quran/api.py</code>)</td><td>Translation line never renders (<code>pipeline.py:166</code>)</td></tr>
+  <tr><td>A5</td><td><span class="who claude">CLAUDE</span> Surface errors: ffmpeg stderr in raised errors; log + report audio-cut failures instead of silent-overlay fallback; clean CLI errors for empty folders / missing files</td><td><code>BrokenPipeError</code> mysteries; silent videos (<code>encode.py:146</code>, <code>pipeline.py:162</code>, <code>cli.py:109</code>)</td></tr>
+  <tr><td>A6</td><td><span class="who claude">CLAUDE</span> Confidence accounting: count only true matches; clamp negative-duration spans</td><td>Inflated confidence gating span retention + review flags (<code>aligner.py:321, 369</code>)</td></tr>
+  <tr><td>A7</td><td><span class="who claude">CLAUDE</span> Tests to lock A1–A6 in: <code>iter_run_frames</code> frame/audio sync, <code>cli.main</code> dispatch + error paths, <code>word_stream.json</code> schema contract</td><td>The audit's three biggest coverage blind spots</td></tr>
+</table>
+<p><strong>Exit criteria:</strong> a synthetic end-to-end run produces a correct, wrapped, vocalized,
+translated overlay in both <code>.mov</code> and <code>.webm</code>; re-running with a different input never
+reuses a stale transcript; CI green with the new tests.</p>
+
+<div class="gatebox">
+<h3>GATE 1 — Real-audio validation <span class="sub">(~1 week · BOTH · go/no-go for everything after)</span></h3>
+<p>The project's own open milestone, and the single biggest unknown. The aligner has only ever seen
+synthetic streams derived from the corpus itself.</p>
+<ul>
+  <li><span class="who you">YOU</span> Provide 3–5 real recordings spanning the hard cases: full Taraweeh, a quiet/mumbled rakat, background noise, a non-Tarteel-trained reciter style. Run them on your machine/GPU (or Colab).</li>
+  <li><span class="who both">BOTH</span> Score each against ground truth (you know what was recited): ayah-level precision/recall, boundary accuracy, false rakats, dhikr leakage.</li>
+  <li><span class="who claude">CLAUDE</span> Turn one real <code>word_stream.json</code> into a permanent test fixture (plus a realistically-corrupted variant); fix whatever falls out — likely suspects per the audit: Smith–Waterman speed on long uninterrupted segments (numpy/banded DP), basmala rakat aliasing, repeated-surah diagonals.</li>
+</ul>
+<p><strong>Pass bar (proposal — please adjust):</strong> ≥95% of recited ayahs detected, &lt;2% false
+spans, boundaries within ±1.5s, and a 90-minute recording processes in acceptable time on your
+hardware. <strong>If it fails:</strong> we iterate on the aligner here and do not proceed — nothing
+downstream matters if detection isn't trustworthy.</p>
+</div>
+
+<h2 class="ms">Milestone B — Distributable tool <span class="sub">(~1 week · mostly CLAUDE)</span></h2>
+<table>
+  <tr><th>#</th><th>Task</th></tr>
+  <tr><td>B1</td><td><span class="who claude">CLAUDE</span> Packaging: <code>[build-system]</code>, dependencies, package discovery, <code>qvp</code> console entry point; declare <code>requests</code>; lock file; make torch optional (CPU-wheel docs)</td></tr>
+  <tr><td>B2</td><td><span class="who you">YOU</span> <strong>Decision #2 — pedalboard (GPLv3) vs MIT license:</strong> (a) make the audio editor an optional extra <code>qvp[audio-edit]</code> with the GPL noted <em>(recommended — zero feature loss)</em>, (b) swap to permissive DSP libs, or (c) relicense the repo GPL</td></tr>
+  <tr><td>B3</td><td><span class="who claude">CLAUDE</span> Config: wire <code>--model</code>/<code>--config</code> so the documented Whisper-model upgrade path actually works (or delete <code>config.yaml</code> if you prefer flags only)</td></tr>
+  <tr><td>B4</td><td><span class="who claude">CLAUDE</span> Hardening: HTTPS + schema-validated Quran fetch (validate before caching — tampered scripture must never enter the cache); Origin/Host guard on both Flask apps; vendor wavesurfer.js; atomic JSON writes; package-relative font discovery</td></tr>
+  <tr><td>B5</td><td><span class="who claude">CLAUDE</span> Cleanup: delete <code>verse_index.py</code>; wire dhikr labels into the review screen or explicitly defer; warn on ignored CLI flags; adopt <code>logging</code> (Phase 4 needs it for SSE anyway)</td></tr>
+  <tr><td>B6</td><td><span class="who claude">CLAUDE</span> Docs + release: README refresh (Python ≥3.11, all real flags, setup scripts, install caveats), CHANGELOG, Tanzil/font attribution NOTICE, GitHub release workflow, tag v0.3.0</td></tr>
+</table>
+<p><strong>Exit criteria:</strong> <code>pip install qvp</code> (or from the GitHub release) on a clean
+machine → <code>qvp prayer.m4a -o overlay.mov</code> works end-to-end following only the README.</p>
+
+<h2 class="ms">Milestone C — Soft launch <span class="sub">(~3–5 days elapsed · YOU, with CLAUDE support)</span></h2>
+<ul>
+  <li><span class="who you">YOU</span> Share with 5–10 target users (imams, huffadh, Islamic content creators); collect recordings-that-failed and accuracy reports.</li>
+  <li><span class="who claude">CLAUDE</span> Triage + fix incoming issues; every real failure becomes a test fixture.</li>
+  <li><span class="who both">BOTH</span> Decide the paid-tier line based on what users actually value (likely: hosted GPU speed + review UI + storage = paid; local CLI = free forever).</li>
+</ul>
+
+<div class="gatebox">
+<h3>GATE 2 — Commercial licensing cleared <span class="sub">(YOU · start now, in parallel — longest lead time)</span></h3>
+<p>Blocking for charging money, not for the free tool. Start these emails/checks immediately:</p>
+<ul>
+  <li><strong>Tarteel / IJyad Whisper models</strong> — confirm HF model-card licenses permit commercial hosted use.</li>
+  <li><strong>Sahih International translation</strong> — confirm redistribution rights for a paid product (or ship a clearly-licensed alternative translation).</li>
+  <li><strong>Tanzil-derived Quran text</strong> — attribution + unmodified-text terms (NOTICE file covers this).</li>
+  <li><strong>Stripe + serverless-GPU accounts</strong> — set up while waiting (Modal/RunPod/Replicate per the Phase 4 plan).</li>
+</ul>
+</div>
+
+<h2 class="ms">Milestone D — Paid platform build <span class="sub">(~6 weeks · per docs/phase4-paid-platform-plan.html)</span></h2>
+<p>Executes the already-approved Phase 4 plan (4a–4e). The audit adds this <strong>pre-work</strong> to
+step 4a, all <span class="who claude">CLAUDE</span>:</p>
+<ul>
+  <li>Replace pydub whole-file in-RAM cutting with streamed ffmpeg cuts (a 2-hour recording ≈ 1 GB+ PCM today — too heavy for shared workers).</li>
+  <li>Structured logging + progress callbacks threaded through <code>pipeline.py</code> (feeds the planned SSE).</li>
+  <li>Job-scoped dirs + content-addressed caching (A3 does most of this).</li>
+  <li>Preset store → DB-backed (currently a single local JSON file).</li>
+  <li>Port — don't reuse — the review/editor Flask apps into the React frontend per plan 4d.</li>
+</ul>
+<p>Then 4a (serverless GPU fn) → 4b (FastAPI: auth, uploads, jobs, SSE, quotas) → 4c (Stripe) →
+4d (React) → 4e (hardening: rate limits, retention, observability) → private beta with soft-launch
+users → <strong>paid launch</strong>.</p>
+
+<h2>Timeline at a glance</h2>
+<table>
+  <tr><th>Week</th><th>Work</th><th>Outcome</th></tr>
+  <tr><td>1</td><td>Milestone A (output correctness + tests)</td><td>Product produces correct overlays</td></tr>
+  <tr><td>2</td><td>Gate 1 (real-audio validation) — <em>needs your recordings</em></td><td>Go/no-go on accuracy; fixes</td></tr>
+  <tr><td>3</td><td>Milestone B (packaging, hardening, docs, release)</td><td>v0.3.0 installable release</td></tr>
+  <tr><td>3–4</td><td>Milestone C (soft launch) · Gate 2 runs in parallel from week 1</td><td>Real users, real feedback</td></tr>
+  <tr><td>5–10</td><td>Milestone D (Phase 4 build)</td><td>Private beta</td></tr>
+  <tr><td>11–12</td><td>Beta fixes, billing dry-run, retention/abuse checks</td><td><strong>Paid launch</strong></td></tr>
+</table>
+<p class="sub">Assumes roughly full-time Claude availability and your availability for the gates and
+decisions. The two gates are the only places the schedule can slip structurally: Gate 1 if accuracy
+needs aligner iteration, Gate 2 if licensing answers are slow (hence: start now).</p>
+
+<h2>Decisions needed from you to start</h2>
+<div class="card">
+<ol>
+  <li><strong>Approve the two-launch sequencing</strong> (soft launch → paid launch), or tell me to aim straight at one of them.</li>
+  <li><strong>Pedalboard/GPL:</strong> optional-extra (recommended), swap libs, or relicense?</li>
+  <li><strong>Gate 1 pass bar:</strong> happy with ≥95% ayah detection / &lt;2% false spans / ±1.5s boundaries, or set your own?</li>
+  <li><strong>Config style:</strong> wire <code>config.yaml</code> + <code>--model</code>, or CLI flags only (delete the yaml)?</li>
+  <li><strong>Kick off Gate 2 licensing inquiries now?</strong> (Your task; longest lead time.)</li>
+</ol>
+<p>On approval, I start with Milestone A — each item lands as a reviewable commit on a feature
+branch, and <code>orchestration/TODO.md</code> tracks progress per repo convention.</p>
+</div>
+
+<footer>
+  Sources: <code>docs/app-audit-report.html</code> (2026-06-11 audit, four parallel passes) ·
+  <code>docs/phase4-paid-platform-plan.html</code> · <code>orchestration/TODO.md</code>.
+  Status: DRAFT — awaiting user review and approval.
+</footer>
+
+</div>
+</body>
+</html>

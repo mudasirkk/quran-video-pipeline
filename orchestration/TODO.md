@@ -1,5 +1,10 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
+## Launch-readiness plan — AWAITING USER APPROVAL
+Plan: `docs/launch-readiness-plan.html` (drafted 2026-06-11). Sequences the audit
+follow-ups below into Milestones A–D with two gates (real-audio validation,
+commercial licensing). Execution starts on approval.
+
 ## Audit follow-ups (full report: `docs/app-audit-report.html`, 2026-06-11)
 Verdict: NOT deploy-ready. Blockers, in recommended order:
 - [ ] Render: wrap/auto-fit long ayahs (clip at 1920px today); show tashkeel text
