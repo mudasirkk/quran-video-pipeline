@@ -1,5 +1,11 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
+## App audit + deployment-readiness report (branch `claude/app-audit-deployment-e25kvh`)
+Requested directly by user (request itself is the approved plan).
+- [ ] Parallel audits: core pipeline · supporting layers/security · tests/CI run · deployment readiness
+- [ ] Synthesize findings into `docs/app-audit-report.html` (improvements + deploy verdict)
+- [ ] Commit + push to `claude/app-audit-deployment-e25kvh`
+
 Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
 Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /
 multi-checkpoint pipeline has been removed; the codebase is now just the
