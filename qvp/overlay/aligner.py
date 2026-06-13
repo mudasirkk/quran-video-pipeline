@@ -168,7 +168,7 @@ def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
             continue  # dhikr / noise / silence in this slice
         pairs = _smith_waterman(sub, corpus.tokens, *window)
 
-        t_indices = [ti for ti, cj in pairs if ti is not None and cj is not None]
+        t_indices = [ti for ti, cj, _ in pairs if ti is not None and cj is not None]
         matched = len(t_indices)
         if matched < MIN_REGION_MATCH:
             continue
@@ -181,11 +181,25 @@ def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         stack.append((lo, lo + a_lo))
         stack.append((lo + a_hi + 1, hi))
 
+    return _clamp_overlaps(spans)
+
+
+def _clamp_overlaps(spans: list[AyahSpan]) -> list[AyahSpan]:
+    """Enforce monotonic, non-overlapping span timing.
+
+    Sorts by start time, clamps each span's start to its predecessor's end,
+    and drops spans whose duration collapses to zero or below (e.g. a span
+    fully nested inside the previous one).
+    """
     spans.sort(key=lambda s: s.start_ms)
-    for prev, cur in zip(spans, spans[1:], strict=False):
-        if cur.start_ms < prev.end_ms:
-            cur.start_ms = prev.end_ms
-    return spans
+    kept: list[AyahSpan] = []
+    for cur in spans:
+        if kept and cur.start_ms < kept[-1].end_ms:
+            cur.start_ms = min(kept[-1].end_ms, cur.end_ms)
+        if cur.start_ms >= cur.end_ms:
+            continue
+        kept.append(cur)
+    return kept
 
 
 def _seed_window(seg: list[_Tok], corpus: Corpus) -> tuple[int, int] | None:
@@ -196,9 +210,9 @@ def _seed_window(seg: list[_Tok], corpus: Corpus) -> tuple[int, int] | None:
     """
     n = corpus.ngram_n
     if len(seg) < n:
-        n = len(seg)
-        if n == 0:
-            return None
+        # The seed index only holds keys of exactly ``ngram_n`` tokens, so a
+        # shorter segment can never seed.
+        return None
 
     # Collect anchors: (transcript_index, corpus_position).
     anchors: list[tuple[int, int]] = []
@@ -230,9 +244,10 @@ def _seed_window(seg: list[_Tok], corpus: Corpus) -> tuple[int, int] | None:
 def _dominant_diagonal_anchors(anchors: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Return the anchors lying on the densest diagonal band.
 
-    Groups anchors by ``round((cj - ti) / DIAGONAL_BAND)`` and returns the
-    members of the most populated bucket (plus its immediate neighbours), so
-    minor indels that nudge the diagonal stay together.
+    Groups anchors by ``(cj - ti) // DIAGONAL_BAND`` and returns the members
+    of the most populated bucket plus its two immediate neighbours (an
+    effective band of up to ``3 * DIAGONAL_BAND`` diagonals), so minor indels
+    that nudge the diagonal stay together.
     """
     if not anchors:
         return []
@@ -253,8 +268,11 @@ def _dominant_diagonal_anchors(anchors: list[tuple[int, int]]) -> list[tuple[int
 def _smith_waterman(seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int):
     """Local alignment of a transcript segment to a corpus window.
 
-    Returns a list of aligned ``(t_index, corpus_index)`` pairs (either may
-    be ``None`` for a gap), covering only the locally optimal region.
+    Returns a list of aligned ``(t_index, corpus_index, is_match)`` triples
+    (either index may be ``None`` for a gap), covering only the locally
+    optimal region.  ``is_match`` is True only for diagonal steps where the
+    transcript and corpus tokens are identical after normalization —
+    mismatched substitutions and gaps carry False.
     """
     a = [t.norm for t in seg]  # transcript
     b_tokens = corpus_tokens[c_lo:c_hi]
@@ -293,18 +311,18 @@ def _smith_waterman(seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int):
                 best_val, best_i, best_j = best, i, j
 
     # Traceback from the best cell to the first zero.
-    pairs: list[tuple[int | None, int | None]] = []
+    pairs: list[tuple[int | None, int | None, bool]] = []
     i, j = best_i, best_j
     while i > 0 and j > 0 and H[i][j] > 0:
         tb = T[i][j]
         if tb == 1:
-            pairs.append((i - 1, c_lo + j - 1))
+            pairs.append((i - 1, c_lo + j - 1, a[i - 1] == b[j - 1]))
             i, j = i - 1, j - 1
         elif tb == 2:
-            pairs.append((i - 1, None))
+            pairs.append((i - 1, None, False))
             i -= 1
         elif tb == 3:
-            pairs.append((None, c_lo + j - 1))
+            pairs.append((None, c_lo + j - 1, False))
             j -= 1
         else:
             break
@@ -318,7 +336,7 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
     groups: list[dict] = []
     cur_key: tuple[int, int] | None = None
 
-    for t_idx, c_idx in pairs:
+    for t_idx, c_idx, is_match in pairs:
         if c_idx is None:
             continue  # gap in corpus (transcript insertion) — no label
         tok = corpus.tokens[c_idx]
@@ -335,7 +353,13 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
             )
             cur_key = key
         g = groups[-1]
-        g["matched"].add(tok.word_index)
+        # A corpus word counts as matched only when the reciter actually
+        # said it: the pair must carry a transcript token AND the tokens
+        # must be identical after normalization.  Gaps (words the reciter
+        # skipped) and substitutions still anchor timing/labels but must
+        # not inflate confidence.
+        if t_idx is not None and is_match:
+            g["matched"].add(tok.word_index)
         if t_idx is not None:
             g["starts"].append(seg[t_idx].start_ms)
             g["ends"].append(seg[t_idx].end_ms)
@@ -365,8 +389,4 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         )
 
     # Enforce monotonic, non-overlapping timing (defensive against jitter).
-    spans.sort(key=lambda s: s.start_ms)
-    for prev, cur in zip(spans, spans[1:], strict=False):
-        if cur.start_ms < prev.end_ms:
-            cur.start_ms = prev.end_ms
-    return spans
+    return _clamp_overlaps(spans)

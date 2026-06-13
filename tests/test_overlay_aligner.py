@@ -125,10 +125,110 @@ def _build_multi(corpus, refs, start=0.0):
     t = start
     for surah, ayah in refs:
         s, t = _stream_from_text(_verse(corpus, surah, ayah), start_s=t)
-    # rebuild with continuous timing in one pass
-    stream = []
-    t = start
-    for surah, ayah in refs:
-        s, t = _stream_from_text(_verse(corpus, surah, ayah), start_s=t)
         stream += s
     return stream, t
+
+
+def _assert_positive_durations(spans):
+    """Invariant: no span may ever have start_ms >= end_ms."""
+    for s in spans:
+        assert s.start_ms < s.end_ms, f"{s.ref}: {s.start_ms} >= {s.end_ms}"
+
+
+# ---- Confidence honesty -------------------------------------------------
+
+
+def test_confidence_reflects_deleted_words():
+    """Deleting 30% of an ayah's words must show up in its confidence.
+
+    Before the fix, corpus words the reciter never said (traceback gaps)
+    still counted as matched, so a 70%-recited ayah scored ~1.0.
+    """
+    corpus = load_corpus()
+    spans_by_ref = {}
+    # Fatiha 1:1-7, with every 3rd word of 1:7 (the longest ayah) removed.
+    stream = []
+    t = 0.0
+    for ayah in range(1, 7):
+        s, t = _stream_from_text(_verse(corpus, 1, ayah), start_s=t)
+        stream += s
+    full_words = _verse(corpus, 1, 7).split()
+    kept = [w for i, w in enumerate(full_words) if i % 3 != 1]
+    assert len(kept) < len(full_words)  # sanity: we really deleted some
+    s, t = _stream_from_text(" ".join(kept), start_s=t)
+    stream += s
+
+    spans = align_stream(stream, corpus)
+    _assert_positive_durations(spans)
+    spans_by_ref = {s.ref: s for s in spans}
+
+    # Fully recited ayahs still score ~1.0.
+    assert spans_by_ref["1:1"].confidence >= 0.95
+    assert spans_by_ref["1:2"].confidence >= 0.95
+    # The 30%-deleted ayah must reflect the deletions, not report ~1.0.
+    assert "1:7" in spans_by_ref
+    assert spans_by_ref["1:7"].confidence < 0.8
+    assert spans_by_ref["1:7"].matched_words < spans_by_ref["1:7"].word_count
+
+
+def test_substituted_words_do_not_count_as_matches():
+    """Wrong words aligned as substitutions must not inflate confidence.
+
+    Before the fix, mismatched diagonal pairs counted as matched corpus
+    words, so an ayah half-full of wrong words could still score ~1.0.
+    """
+    corpus = load_corpus()
+    # Baqarah 2:2 with several words replaced by unrelated Arabic tokens.
+    words = _verse(corpus, 2, 2).split()
+    replacements = ["شجرة", "قمر", "جبل"]  # tree / moon / mountain
+    n_sub = min(len(replacements), max(1, len(words) // 3))
+    corrupted = list(words)
+    for k in range(n_sub):
+        corrupted[1 + 2 * k] = replacements[k]
+
+    stream = []
+    t = 0.0
+    s, t = _stream_from_text(_verse(corpus, 2, 1), start_s=t)
+    stream += s
+    s, t = _stream_from_text(" ".join(corrupted), start_s=t)
+    stream += s
+    s, t = _stream_from_text(_verse(corpus, 2, 3), start_s=t)
+    stream += s
+
+    spans = align_stream(stream, corpus)
+    _assert_positive_durations(spans)
+    spans_by_ref = {s.ref: s for s in spans}
+    assert "2:2" in spans_by_ref
+    span = spans_by_ref["2:2"]
+    # Each substituted word is one canonical word not matched.
+    assert span.confidence <= (span.word_count - n_sub) / span.word_count + 1e-9
+    assert span.confidence < 0.95
+    # Untouched neighbours still score ~1.0.
+    assert spans_by_ref["2:3"].confidence >= 0.95
+
+
+# ---- Span timing invariants ---------------------------------------------
+
+
+def test_no_negative_duration_spans_with_nested_timings():
+    """A span time-nested inside another must be clamped/dropped, never
+    emitted with start_ms >= end_ms."""
+    corpus = load_corpus()
+    # Ayat al-Kursi (2:255) recited over 0..~35s ...
+    stream, _ = _stream_from_text(_verse(corpus, 2, 255), start_s=0.0)
+    # ... then Ikhlas words whose (crafted) timings sit *inside* that window.
+    ikhlas = " ".join(_verse(corpus, 112, a) for a in range(1, 5))
+    nested, _ = _stream_from_text(ikhlas, start_s=1.0, word_dur=0.05, gap=0.01)
+    spans = align_stream(stream + nested, corpus)
+
+    _assert_positive_durations(spans)
+    refs = [s.ref for s in spans]
+    assert "2:255" in refs  # the host span survives
+
+
+def test_no_negative_duration_spans_in_standard_scenarios():
+    """The positive-duration invariant holds across ordinary streams too."""
+    corpus = load_corpus()
+    refs = [(1, a) for a in range(1, 8)] + [(112, a) for a in range(1, 5)]
+    stream, _ = _build_multi(corpus, refs)
+    _assert_positive_durations(align_stream(stream, corpus))
