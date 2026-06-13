@@ -24,10 +24,6 @@ bash models/download_models.sh
 bash fonts/download_fonts.sh
 bash scripts/fetch_quran_data.sh
 
-if [ ! -f config.yaml ]; then
-  cp config.example.yaml config.yaml
-  echo "→ Created config.yaml — edit with your audio file path."
-fi
 
 echo ""
 echo "=== Setup complete! ==="
