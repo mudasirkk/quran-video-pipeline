@@ -5,21 +5,18 @@ Plan: `docs/launch-readiness-plan.html`. Decisions: direct paid launch (no publi
 soft launch) · pedalboard GPL fine server-side · Gate 1 bar as proposed · CLI
 flags only (delete config.yaml, add --model) · user starts Gate 2 licensing now.
 
-## Milestone A — make the output correct (IN PROGRESS)
-Audit report: `docs/app-audit-report.html`. Parallel agents on disjoint files.
-- [ ] A1 Render: wrap/auto-fit long ayahs; display tashkeel text (render.py, corpus.py)
-- [ ] A2 Encode: per-container audio codec (webm→libopus); ffmpeg stderr in errors;
-      cumulative frame-count drift fix (encode.py)
-- [ ] A3 Pipeline: transcript-cache invalidation (source hash + model); clear stale
-      worker output; surface audio-cut failures; clean CLI errors for empty/missing
-      inputs; `--model` flag + delete config.example.yaml (pipeline.py, cli.py,
-      full_transcriber.py)
-- [ ] A4 Wire translations into run_render, fail-soft offline (pipeline.py)
-- [ ] A6 Aligner: confidence counts only true matches; clamp negative-duration
-      spans (aligner.py)
-- [ ] A7 Tests: iter_run_frames sync, cli.main dispatch/errors, word_stream schema
-      contract
-- [ ] Integrate: full pytest + ruff green, commit + push
+## Milestone A — make the output correct  ✅ done (2026-06-13)
+All audit output-correctness blockers fixed; 163 tests + ruff green.
+Leftover from config removal (out of agent scope, trivial):
+- [ ] scripts/setup_{cpu,gpu}.sh still `cp config.example.yaml` (file deleted) —
+      remove those lines
+
+## Gate 1 — real-audio validation (NEXT, blocks everything downstream)
+Pass bar (approved): ≥95% ayah detection · <2% false spans · ±1.5s boundaries.
+- [ ] USER: provide 3–5 real recordings (full Taraweeh, quiet rakat, noisy,
+      non-Tarteel reciter style) + run on your machine/GPU or Colab
+- [ ] Score vs ground truth; fix fallout (likely: SW speed on long segments,
+      basmala rakat aliasing); turn one word_stream into a permanent fixture
 
 ## Milestone B (trimmed, after Gate 1) — platform pre-work
 - [ ] Packaging: build-system + deps + `qvp` entry point; declare `requests`; lock file

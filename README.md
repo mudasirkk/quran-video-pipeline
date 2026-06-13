@@ -87,8 +87,10 @@ simply left out.
 | CPU only | ~10–25 min | free |
 | Google Colab (free T4) | a few minutes, no install | free |
 
-For best accuracy on a GPU/Colab, set `whisper.model` to
-`IJyad/whisper-large-v3-Tarteel` in `config.yaml` (see `config.example.yaml`).
+For best accuracy on a GPU/Colab, pass
+`--model IJyad/whisper-large-v3-Tarteel` to the CLI (the default is the
+lighter `tarteel-ai/whisper-base-ar-quran`; a HuggingFace repo id or a local
+CTranslate2 model directory both work).
 
 ## Development
 

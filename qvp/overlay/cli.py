@@ -52,6 +52,45 @@ def _edit_and_clean(audio: str, out_dir: str, port: int) -> str:
     return cleaned
 
 
+def _validate_inputs(args, audios: list[str]) -> str | None:
+    """Check inputs up front so bad paths fail with a clean message instead of
+    crashing deep inside the transcriber. Returns an error string or None."""
+    if args.word_stream and not os.path.isfile(args.word_stream):
+        return f"word stream not found: {args.word_stream}"
+    if args.audio and not audios:
+        return "no audio files found in: " + ", ".join(args.audio)
+    missing = [a for a in audios if not os.path.isfile(a)]
+    if missing:
+        return "input not found: " + ", ".join(missing)
+    return None
+
+
+def _warn_ignored_flags(args, audios: list[str]) -> None:
+    """Warn (stderr) about flag combinations that are silently ignored."""
+    if args.review and args.no_encode:
+        print(
+            "warning: --review is ignored with --no-encode (nothing is rendered)",
+            file=sys.stderr,
+        )
+    if args.word_stream and len(audios) > 1:
+        print(
+            "warning: extra audio files are ignored with --word-stream "
+            f"(only {audios[0]} is used as the cut source)",
+            file=sys.stderr,
+        )
+    if not args.word_stream and len(audios) > 1:  # batch mode
+        for flag, used in (
+            ("--audio-edit", args.audio_edit),
+            ("--review", args.review),
+            (
+                "-o/--out (each overlay goes to <out-dir>/<slug>/)",
+                args.out != "overlay.mov",
+            ),
+        ):
+            if used:
+                print(f"warning: {flag} is ignored in batch mode", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="qvp overlay",
@@ -87,6 +126,12 @@ def main(argv: list[str] | None = None) -> int:
         "--word-stream", help="use an existing word_stream.json (skip transcription)"
     )
     p.add_argument(
+        "--model",
+        help="Whisper model for transcription: a HuggingFace repo id or a local "
+        "CTranslate2 directory (default: tarteel-ai/whisper-base-ar-quran; "
+        "best accuracy on GPU/Colab: IJyad/whisper-large-v3-Tarteel)",
+    )
+    p.add_argument(
         "--no-encode",
         action="store_true",
         help="stop after detection; write checkpoints only (no ffmpeg)",
@@ -109,12 +154,19 @@ def main(argv: list[str] | None = None) -> int:
     if not args.audio and not args.word_stream:
         p.error("provide an audio file (or --word-stream for re-runs)")
 
+    audios = expand_inputs(args.audio)
+    problem = _validate_inputs(args, audios)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+    _warn_ignored_flags(args, audios)
+
     opts = RenderOptions(show_translation=not args.no_translation)
+    config = {"whisper": {"model": args.model}} if args.model else None
 
     # Batch mode: several recordings (or a folder) → one overlay each.
-    audios = expand_inputs(args.audio)
     if not args.word_stream and len(audios) > 1:
-        return _run_batch_cli(args, audios, opts)
+        return _run_batch_cli(args, audios, opts, config)
 
     out = args.out
     if args.webm and out.endswith(".mov"):
@@ -139,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
             audio_path,
             out_dir=args.out_dir,
             word_stream=word_stream,
-            config=None,
+            config=config,
         )
         from qvp.overlay.review import serve_until_finish
 
@@ -153,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
             args.out_dir, out, fps=args.fps, opts=opts, audio_path=audio_path
         )
         summary["overlay"] = rendered["overlay"]
+        if rendered.get("audio_error"):
+            summary["audio_error"] = rendered["audio_error"]
     else:
         summary = run_overlay(
             audio_path,
@@ -162,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
             opts=opts,
             word_stream=word_stream,
             do_encode=not args.no_encode,
+            config=config,
         )
         summary.setdefault("overlay", None)
 
@@ -172,10 +227,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"    checkpoints      : {summary['runs']}, {summary['cuts']}")
     if summary.get("overlay"):
         print(f"    overlay          : {summary['overlay']}")
+    if summary.get("audio_error"):
+        print(
+            f"    audio            : SILENT (audio cut failed: {summary['audio_error']})"
+        )
     return 0
 
 
-def _run_batch_cli(args, audios: list[str], opts: RenderOptions) -> int:
+def _run_batch_cli(
+    args, audios: list[str], opts: RenderOptions, config: dict | None = None
+) -> int:
     """Process several recordings sequentially, streaming each result."""
     fmt = "webm" if args.webm else "mov"
     print(f"  Batch: {len(audios)} recordings -> {args.out_dir}/\n")
@@ -197,6 +258,7 @@ def _run_batch_cli(args, audios: list[str], opts: RenderOptions) -> int:
         opts=opts,
         fmt=fmt,
         do_encode=not args.no_encode,
+        config=config,
         on_item_start=on_start,
         on_item_done=on_done,
     )

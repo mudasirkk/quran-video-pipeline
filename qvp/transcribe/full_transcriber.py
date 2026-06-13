@@ -57,6 +57,16 @@ def transcribe_full(config: dict, audio_path: str | None = None) -> list[dict]:
             f"Ensure the file exists or set 'input_audio' in your config."
         )
 
+    # Remove stale outputs from a previous run *before* spawning the worker,
+    # so a leftover word_stream.json can never mask a failed transcription.
+    # The .meta sidecar (cache identity, see qvp.overlay.pipeline) goes too.
+    for stale in (
+        word_stream_path,
+        os.path.join(output_dir, "word_stream.meta.json"),
+    ):
+        with contextlib.suppress(OSError):
+            os.remove(stale)
+
     # Serialize config to a temp file for the subprocess
     config_tmp = os.path.join(output_dir, "_transcribe_config.json")
     with open(config_tmp, "w", encoding="utf-8") as f:
@@ -104,11 +114,13 @@ def transcribe_full(config: dict, audio_path: str | None = None) -> list[dict]:
         os.remove(config_tmp)
 
     # The subprocess may crash during cleanup (exit code 9) but still
-    # produce valid output.  Check the file, not the exit code.
+    # produce valid output.  Check the file, not the exit code — stale files
+    # were deleted above, so an existing file is from *this* run.
     if not os.path.isfile(word_stream_path):
         raise RuntimeError(
-            f"Transcription subprocess exited with code {proc.returncode} "
-            f"and did not produce {word_stream_path}."
+            f"Transcription failed: subprocess exited with code "
+            f"{proc.returncode} and did not produce {word_stream_path}. "
+            f"See the transcription log above for the underlying error."
         )
 
     with open(word_stream_path, encoding="utf-8") as f:
