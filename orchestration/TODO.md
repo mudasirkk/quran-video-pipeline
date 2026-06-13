@@ -1,22 +1,36 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
-## Launch-readiness plan — AWAITING USER APPROVAL
-Plan: `docs/launch-readiness-plan.html` (drafted 2026-06-11). Sequences the audit
-follow-ups below into Milestones A–D with two gates (real-audio validation,
-commercial licensing). Execution starts on approval.
+## Launch-readiness plan — APPROVED 2026-06-13 (goal: paid launch directly)
+Plan: `docs/launch-readiness-plan.html`. Decisions: direct paid launch (no public
+soft launch) · pedalboard GPL fine server-side · Gate 1 bar as proposed · CLI
+flags only (delete config.yaml, add --model) · user starts Gate 2 licensing now.
 
-## Audit follow-ups (full report: `docs/app-audit-report.html`, 2026-06-11)
-Verdict: NOT deploy-ready. Blockers, in recommended order:
-- [ ] Render: wrap/auto-fit long ayahs (clip at 1920px today); show tashkeel text
-- [ ] Encode: per-container audio codec (`--webm` + audio always fails on hardcoded AAC)
-- [ ] Pipeline: invalidate `word_stream.json` cache on source change (wrong-recording bug)
-- [ ] Wire translations into `run_render` (currently never rendered)
-- [ ] Surface ffmpeg/audio-cut errors instead of swallowing (silent-overlay bug)
-- [ ] Aligner: count only real matches in confidence; clamp negative-duration spans
-- [ ] Packaging: build-system + deps + `qvp` entry point; declare `requests`;
-      wire or delete config.yaml; resolve pedalboard GPLv3 vs MIT
-- [ ] Harden: HTTPS + schema-validated Quran fetch; Origin/Host guard on Flask apps
+## Milestone A — make the output correct (IN PROGRESS)
+Audit report: `docs/app-audit-report.html`. Parallel agents on disjoint files.
+- [ ] A1 Render: wrap/auto-fit long ayahs; display tashkeel text (render.py, corpus.py)
+- [ ] A2 Encode: per-container audio codec (webm→libopus); ffmpeg stderr in errors;
+      cumulative frame-count drift fix (encode.py)
+- [ ] A3 Pipeline: transcript-cache invalidation (source hash + model); clear stale
+      worker output; surface audio-cut failures; clean CLI errors for empty/missing
+      inputs; `--model` flag + delete config.example.yaml (pipeline.py, cli.py,
+      full_transcriber.py)
+- [ ] A4 Wire translations into run_render, fail-soft offline (pipeline.py)
+- [ ] A6 Aligner: confidence counts only true matches; clamp negative-duration
+      spans (aligner.py)
+- [ ] A7 Tests: iter_run_frames sync, cli.main dispatch/errors, word_stream schema
+      contract
+- [ ] Integrate: full pytest + ruff green, commit + push
+
+## Milestone B (trimmed, after Gate 1) — platform pre-work
+- [ ] Packaging: build-system + deps + `qvp` entry point; declare `requests`; lock file
+- [ ] Harden: HTTPS + schema-validated Quran fetch (validate before caching)
 - [ ] Delete dead code: `qvp/quran/verse_index.py`; wire or defer `dhikr.py` labels
+- [ ] Adopt `logging` with module loggers (feeds Phase 4 SSE)
+
+## Gate 2 — commercial licensing (USER, in flight)
+- [ ] Tarteel + IJyad HF model-card licenses for commercial hosted use
+- [ ] Sahih International translation rights (or pick clearly-licensed alternative)
+- [ ] Tanzil attribution NOTICE
 
 Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
 Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /

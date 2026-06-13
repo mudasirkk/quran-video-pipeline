@@ -42,7 +42,7 @@
 <header>
   <h1>Launch-Readiness Plan</h1>
   <div class="sub">Drafted 2026-06-11 for review · builds on <code>docs/app-audit-report.html</code> and
-  <code>docs/phase4-paid-platform-plan.html</code> · status: <strong>awaiting your approval</strong></div>
+  <code>docs/phase4-paid-platform-plan.html</code> · status: <strong>APPROVED 2026-06-13 — goal: paid launch directly</strong></div>
 </header>
 
 <h2>What "launch" means here (decision #1)</h2>
@@ -56,11 +56,10 @@
   <tr><td><strong>Gated on</strong></td><td>Milestones A–C below</td><td>Everything, incl. licensing (D) and Phase 4 build (E)</td></tr>
 </table>
 <div class="rec">
-  <strong>Recommendation: do both, in that order.</strong> The soft launch costs almost nothing extra —
-  it's the same fixes the paid platform needs anyway — and it buys the two things the paid launch is
-  most starved for: <em>real-world accuracy evidence</em> across many reciters/recordings, and an early
-  user base to convert. The free-local / paid-hosted split is also a clean pricing story (the README
-  already frames it this way).
+  <strong>DECIDED 2026-06-13: direct to paid launch.</strong> The public soft launch (old Milestone C)
+  is dropped. Milestone B is trimmed to what the platform actually needs (packaging for the worker
+  image, server-side hardening); the public GitHub release / README-for-end-users work is deferred.
+  Real-world accuracy evidence comes from Gate 1 plus the private beta on the hosted platform.
 </div>
 
 <h2>The path: five milestones, two gates</h2>
@@ -104,8 +103,8 @@ downstream matters if detection isn't trustworthy.</p>
 <table>
   <tr><th>#</th><th>Task</th></tr>
   <tr><td>B1</td><td><span class="who claude">CLAUDE</span> Packaging: <code>[build-system]</code>, dependencies, package discovery, <code>qvp</code> console entry point; declare <code>requests</code>; lock file; make torch optional (CPU-wheel docs)</td></tr>
-  <tr><td>B2</td><td><span class="who you">YOU</span> <strong>Decision #2 — pedalboard (GPLv3) vs MIT license:</strong> (a) make the audio editor an optional extra <code>qvp[audio-edit]</code> with the GPL noted <em>(recommended — zero feature loss)</em>, (b) swap to permissive DSP libs, or (c) relicense the repo GPL</td></tr>
-  <tr><td>B3</td><td><span class="who claude">CLAUDE</span> Config: wire <code>--model</code>/<code>--config</code> so the documented Whisper-model upgrade path actually works (or delete <code>config.yaml</code> if you prefer flags only)</td></tr>
+  <tr><td>B2</td><td><strong>RESOLVED:</strong> pedalboard (GPLv3) needs no action for a hosted product — GPL (unlike AGPL) imposes nothing on server-side use, and the code is never distributed. Noted in <code>requirements.txt</code> so it isn't forgotten if the CLI is ever distributed publicly later.</td></tr>
+  <tr><td>B3</td><td><strong>RESOLVED:</strong> CLI flags only — add <code>--model</code>, delete <code>config.example.yaml</code> and the dead README config section (the hosted platform passes config programmatically anyway). Folded into Milestone A.</td></tr>
   <tr><td>B4</td><td><span class="who claude">CLAUDE</span> Hardening: HTTPS + schema-validated Quran fetch (validate before caching — tampered scripture must never enter the cache); Origin/Host guard on both Flask apps; vendor wavesurfer.js; atomic JSON writes; package-relative font discovery</td></tr>
   <tr><td>B5</td><td><span class="who claude">CLAUDE</span> Cleanup: delete <code>verse_index.py</code>; wire dhikr labels into the review screen or explicitly defer; warn on ignored CLI flags; adopt <code>logging</code> (Phase 4 needs it for SSE anyway)</td></tr>
   <tr><td>B6</td><td><span class="who claude">CLAUDE</span> Docs + release: README refresh (Python ≥3.11, all real flags, setup scripts, install caveats), CHANGELOG, Tanzil/font attribution NOTICE, GitHub release workflow, tag v0.3.0</td></tr>
@@ -113,12 +112,10 @@ downstream matters if detection isn't trustworthy.</p>
 <p><strong>Exit criteria:</strong> <code>pip install qvp</code> (or from the GitHub release) on a clean
 machine → <code>qvp prayer.m4a -o overlay.mov</code> works end-to-end following only the README.</p>
 
-<h2 class="ms">Milestone C — Soft launch <span class="sub">(~3–5 days elapsed · YOU, with CLAUDE support)</span></h2>
-<ul>
-  <li><span class="who you">YOU</span> Share with 5–10 target users (imams, huffadh, Islamic content creators); collect recordings-that-failed and accuracy reports.</li>
-  <li><span class="who claude">CLAUDE</span> Triage + fix incoming issues; every real failure becomes a test fixture.</li>
-  <li><span class="who both">BOTH</span> Decide the paid-tier line based on what users actually value (likely: hosted GPU speed + review UI + storage = paid; local CLI = free forever).</li>
-</ul>
+<h2 class="ms">Milestone C — <s>Soft launch</s> DROPPED (decision 2026-06-13)</h2>
+<p>Going direct to the paid launch. The private-beta phase at the end of Milestone D replaces this:
+5–10 target users (imams, huffadh, content creators) test the hosted platform itself, and every
+real failure still becomes a test fixture.</p>
 
 <div class="gatebox">
 <h3>GATE 2 — Commercial licensing cleared <span class="sub">(YOU · start now, in parallel — longest lead time)</span></h3>
@@ -151,25 +148,23 @@ users → <strong>paid launch</strong>.</p>
   <tr><td>1</td><td>Milestone A (output correctness + tests)</td><td>Product produces correct overlays</td></tr>
   <tr><td>2</td><td>Gate 1 (real-audio validation) — <em>needs your recordings</em></td><td>Go/no-go on accuracy; fixes</td></tr>
   <tr><td>3</td><td>Milestone B (packaging, hardening, docs, release)</td><td>v0.3.0 installable release</td></tr>
-  <tr><td>3–4</td><td>Milestone C (soft launch) · Gate 2 runs in parallel from week 1</td><td>Real users, real feedback</td></tr>
-  <tr><td>5–10</td><td>Milestone D (Phase 4 build)</td><td>Private beta</td></tr>
-  <tr><td>11–12</td><td>Beta fixes, billing dry-run, retention/abuse checks</td><td><strong>Paid launch</strong></td></tr>
+  <tr><td>4–9</td><td>Milestone D (Phase 4 build) · Gate 2 runs in parallel from week 1</td><td>Private beta on the hosted platform</td></tr>
+  <tr><td>10–11</td><td>Beta fixes, billing dry-run, retention/abuse checks</td><td><strong>Paid launch</strong></td></tr>
 </table>
 <p class="sub">Assumes roughly full-time Claude availability and your availability for the gates and
 decisions. The two gates are the only places the schedule can slip structurally: Gate 1 if accuracy
 needs aligner iteration, Gate 2 if licensing answers are slow (hence: start now).</p>
 
-<h2>Decisions needed from you to start</h2>
+<h2>Decisions — RESOLVED 2026-06-13</h2>
 <div class="card">
 <ol>
-  <li><strong>Approve the two-launch sequencing</strong> (soft launch → paid launch), or tell me to aim straight at one of them.</li>
-  <li><strong>Pedalboard/GPL:</strong> optional-extra (recommended), swap libs, or relicense?</li>
-  <li><strong>Gate 1 pass bar:</strong> happy with ≥95% ayah detection / &lt;2% false spans / ±1.5s boundaries, or set your own?</li>
-  <li><strong>Config style:</strong> wire <code>config.yaml</code> + <code>--model</code>, or CLI flags only (delete the yaml)?</li>
-  <li><strong>Kick off Gate 2 licensing inquiries now?</strong> (Your task; longest lead time.)</li>
+  <li><strong>Sequencing:</strong> direct to paid launch; public soft launch dropped.</li>
+  <li><strong>Pedalboard/GPL:</strong> no action needed for hosted use (server-side GPL is fine); revisit only if the CLI is ever publicly distributed.</li>
+  <li><strong>Gate 1 pass bar:</strong> approved as proposed (≥95% ayah detection / &lt;2% false spans / ±1.5s boundaries).</li>
+  <li><strong>Config style:</strong> CLI flags only — add <code>--model</code>, delete <code>config.example.yaml</code>.</li>
+  <li><strong>Gate 2 licensing inquiries:</strong> user starts now (Tarteel/IJyad model cards, Sahih International rights, Tanzil attribution).</li>
 </ol>
-<p>On approval, I start with Milestone A — each item lands as a reviewable commit on a feature
-branch, and <code>orchestration/TODO.md</code> tracks progress per repo convention.</p>
+<p>Execution started with Milestone A; <code>orchestration/TODO.md</code> tracks progress.</p>
 </div>
 
 <footer>
