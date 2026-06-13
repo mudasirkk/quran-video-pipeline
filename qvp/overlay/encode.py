@@ -13,9 +13,13 @@ portions appear and continuous recitation is never chopped mid-flow.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
+import threading
+
+from PIL import Image
 
 from qvp.overlay.render import RenderOptions, frame_bytes, render_ayah_frame
 from qvp.overlay.spans import RecitationRun
@@ -23,10 +27,20 @@ from qvp.overlay.spans import RecitationRun
 # ---- ffmpeg command building (pure, unit-testable) --------------------
 
 CODECS = {
-    # container : (ffmpeg video args)
-    "mov": ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"],
-    "webm": ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0"],
+    # container : (ffmpeg video args, audio codec)
+    # WebM only muxes Vorbis/Opus audio, so the audio codec is per-container.
+    "mov": (
+        ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le"],
+        "aac",
+    ),
+    "webm": (
+        ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0"],
+        "libopus",
+    ),
 }
+
+# How many trailing ffmpeg stderr lines to include in error messages.
+STDERR_TAIL_LINES = 30
 
 
 def build_ffmpeg_cmd(
@@ -70,9 +84,10 @@ def build_ffmpeg_cmd(
         "-i",
         "-",
     ]
+    video_args, audio_codec = CODECS[ext]
     if audio_path:
-        cmd += ["-i", audio_path, "-c:a", "aac", "-b:a", "192k", "-shortest"]
-    cmd += CODECS[ext]
+        cmd += ["-i", audio_path, "-c:a", audio_codec, "-b:a", "192k", "-shortest"]
+    cmd += video_args
     cmd += [out_path]
     return cmd
 
@@ -85,19 +100,40 @@ def iter_run_frames(
     fps: int,
     opts: RenderOptions,
     translations: dict[str, str] | None = None,
+    *,
+    frames_before: int = 0,
+    montage_ms_before: int = 0,
 ):
     """Yield RGBA frame bytes for one run, time-collapsed to start at 0.
 
     The run's absolute timeline is shifted so the montage is gap-free: a
     frame's lookup time is ``run.start_ms + offset``, but output position is
     contiguous from the previous run.
+
+    ``frames_before`` / ``montage_ms_before`` carry the cumulative frame and
+    millisecond totals of the runs already emitted, so the frame count is
+    derived from the *cumulative* montage timeline: after every run the total
+    is ``round(cumulative_ms * fps / 1000)`` and per-run rounding error never
+    accumulates into A/V drift, no matter how many runs the montage has.
     """
     translations = translations or {}
-    n_frames = max(1, round(run.duration_ms / 1000 * fps))
-    spans = run.spans
+    end_total_ms = montage_ms_before + run.duration_ms
+    n_frames = max(0, round(end_total_ms * fps / 1000) - frames_before)
+    # Degenerate spans (start_ms >= end_ms) can never cover a frame; skip
+    # them so they don't swallow frames belonging to a real neighbour.
+    spans = [s for s in run.spans if s.end_ms > s.start_ms]
+    if not spans:
+        blank = frame_bytes(Image.new("RGBA", (opts.width, opts.height), (0, 0, 0, 0)))
+        for _ in range(n_frames):
+            yield blank
+        return
     si = 0
+    max_offset_ms = max(run.duration_ms - 1, 0)
     for f in range(n_frames):
-        t_ms = run.start_ms + int(f / fps * 1000)
+        # Montage-clock time of this frame, mapped into the run (clamped so
+        # cumulative rounding can't sample just outside the run's window).
+        offset_ms = int((frames_before + f) / fps * 1000) - montage_ms_before
+        t_ms = run.start_ms + min(max(offset_ms, 0), max_offset_ms)
         # Advance to the span covering t_ms (spans are time-ordered).
         while si + 1 < len(spans) and t_ms >= spans[si + 1].start_ms:
             si += 1
@@ -143,15 +179,46 @@ def encode_overlay(
     cmd = build_ffmpeg_cmd(
         out_path, opts.width, opts.height, fps, audio_path, ffmpeg=ffmpeg
     )
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    assert proc.stdin is not None
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stdin is not None and proc.stderr is not None
+
+    # Drain stderr on a thread so a chatty ffmpeg can't fill the pipe and
+    # deadlock against our frame writes.
+    stderr_chunks: list[bytes] = []
+    drain = threading.Thread(
+        target=lambda: stderr_chunks.append(proc.stderr.read()), daemon=True
+    )
+    drain.start()
+
+    write_error: OSError | None = None
+    frames_done = 0
+    montage_ms = 0
     try:
         for run in runs:
-            for fb in iter_run_frames(run, fps, opts, translations):
+            for fb in iter_run_frames(
+                run,
+                fps,
+                opts,
+                translations,
+                frames_before=frames_done,
+                montage_ms_before=montage_ms,
+            ):
                 proc.stdin.write(fb)
+                frames_done += 1
+            montage_ms += run.duration_ms
+    except OSError as e:  # BrokenPipeError: ffmpeg died early — report below.
+        write_error = e
     finally:
-        proc.stdin.close()
+        # close() can itself raise on an already-dead ffmpeg; the real
+        # error is reported below.
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        drain.join()
         rc = proc.wait()
-    if rc != 0:
-        raise RuntimeError(f"ffmpeg exited with code {rc}")
+    if rc != 0 or write_error is not None:
+        stderr_text = b"".join(stderr_chunks).decode("utf-8", errors="replace")
+        tail = "\n".join(stderr_text.splitlines()[-STDERR_TAIL_LINES:])
+        raise RuntimeError(
+            f"ffmpeg exited with code {rc}.\n--- ffmpeg stderr (tail) ---\n{tail}"
+        ) from write_error
     return out_path
