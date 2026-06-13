@@ -39,7 +39,8 @@ class Corpus:
 
     Attributes:
         tokens:   ordered list of :class:`CorpusToken`, length ~77k.
-        verse_text: ``(surah, ayah) -> canonical verse string`` for rendering.
+        verse_text: ``(surah, ayah) -> canonical verse string`` (with
+                    tashkeel) for rendering.
         ngram_index: ``ngram_tuple -> list[int]`` start positions, used by the
                      aligner to find candidate regions to align against.
     """
@@ -91,7 +92,10 @@ def load_corpus(ngram_n: int = DEFAULT_NGRAM_N) -> Corpus:
     verse_text: dict[tuple[int, int], str] = {}
 
     for surah in range(1, 115):
-        verses = pq.quran.get_sura(surah)
+        # Display text keeps the tashkeel (diacritics) for rendering; the
+        # alignment tokens are normalized, which strips tashkeel anyway, so
+        # token counts/indices are identical to the undiacritized form.
+        verses = pq.quran.get_sura(surah, with_tashkeel=True)
         for ai, raw in enumerate(verses, start=1):
             verse_text[(surah, ai)] = raw
             norm = normalize_arabic(raw)
