@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Design Moodboard — Prayer Overlay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Scheherazade+New:wght@400;700&family=Reem+Kufi:wght@400;600&family=Aref+Ruqaa:wght@400;700&family=Markazi+Text:wght@400;600&family=Noto+Naskh+Arabic:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b1018; --panel:#121a26; --panel2:#0f1722; --ink:#e7eef7; --muted:#9fb0c4;
+    --line:#22303f; --gold:#e8d5a3; --green:#3ddc84; --blue:#4a90d9; --red:#ff6b6b;
+    --amber:#f5b94a; --chip:#1b2736;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --warmwhite:#f3ecdd;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.6;font-size:16px}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 22px 120px}
+  header.hero{padding:56px 22px 40px;background:radial-gradient(1200px 400px at 50% -10%,#16263b 0%,#0b1018 70%);border-bottom:1px solid var(--line)}
+  .hero-inner{max-width:1040px;margin:0 auto}
+  .kicker{letter-spacing:.18em;text-transform:uppercase;color:var(--gold);font-size:12.5px;font-weight:700}
+  h1{font-size:38px;line-height:1.15;margin:.35em 0 .25em}
+  h1 .accent{color:var(--green)}
+  .sub{color:var(--muted);font-size:18px;max-width:760px}
+  .meta{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}
+  .pill{background:var(--chip);border:1px solid var(--line);color:var(--ink);padding:6px 12px;border-radius:999px;font-size:13px}
+  nav.toc{position:sticky;top:0;z-index:5;background:rgba(11,16,24,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 0}
+  nav.toc ul{list-style:none;display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 auto;padding:0 22px;max-width:1040px;font-size:13.5px}
+  nav.toc a{color:var(--muted);text-decoration:none}
+  nav.toc a:hover{color:var(--green)}
+  section{padding-top:42px}
+  h2{font-size:25px;margin:0 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .num{font-family:var(--mono);font-size:14px;color:var(--green);border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:2px 9px}
+  h3{font-size:18px;margin:26px 0 8px;color:#fff}
+  p{margin:10px 0}
+  .lead{color:var(--muted);font-size:16.5px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px 22px;margin:16px 0}
+  .panel.soft{background:var(--panel2)}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:760px){.g2,.g3{grid-template-columns:1fr}}
+  code{font-family:var(--mono);background:#0c141f;border:1px solid var(--line);padding:1px 6px;border-radius:6px;font-size:13.5px;color:var(--gold)}
+  .callout{border-left:3px solid var(--green);background:var(--panel2);border-radius:0 12px 12px 0;padding:12px 16px;margin:14px 0}
+  .callout.warn{border-color:var(--amber)} .callout.info{border-color:var(--blue)}
+  .callout .lbl{font-weight:700;font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+  .callout.warn .lbl{color:var(--amber)} .callout.info .lbl{color:var(--blue)}
+  .rec{display:inline-block;background:rgba(61,220,132,.14);border:1px solid rgba(61,220,132,.35);color:var(--green);font-weight:700;font-size:11.5px;border-radius:6px;padding:1px 8px;margin-left:8px;vertical-align:middle}
+  .small{font-size:13.5px;color:var(--muted)}
+  ul.clean{margin:8px 0;padding-left:20px} ul.clean li{margin:5px 0}
+
+  /* ---- type specimens ---- */
+  .specimen{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:10px 0}
+  .specimen .face{font-size:12px;color:var(--muted);font-family:var(--mono);display:flex;justify-content:space-between;margin-bottom:8px}
+  .ar{direction:rtl;color:var(--gold);font-size:46px;line-height:1.7;text-align:center}
+  .f-amiri{font-family:"Amiri",serif} .f-sche{font-family:"Scheherazade New",serif}
+  .f-reem{font-family:"Reem Kufi",sans-serif} .f-aref{font-family:"Aref Ruqaa",serif}
+  .f-markazi{font-family:"Markazi Text",serif} .f-noto{font-family:"Noto Naskh Arabic",serif}
+  .tr-serif{font-family:"Source Serif 4",Georgia,serif} .tr-sans{font-family:"Inter",var(--sans)}
+  .trline{color:var(--warmwhite);font-size:18px;text-align:center;margin-top:6px}
+
+  /* ---- overlay stage (text over simulated footage) ---- */
+  .stage{position:relative;height:300px;border-radius:14px;overflow:hidden;border:1px solid var(--line);display:grid;place-items:center;text-align:center}
+  .ftg-day{background:linear-gradient(135deg,#cdd6e0 0%,#e8e2d2 45%,#9fb7c9 100%)}
+  .ftg-mosque{background:linear-gradient(180deg,#1d2a3a 0%,#3a4a5e 55%,#c9a86a 100%)}
+  .ftg-busy{background:
+     radial-gradient(circle at 20% 30%,#f2d399 0 12%,transparent 13%),
+     radial-gradient(circle at 70% 60%,#7fb0e0 0 16%,transparent 17%),
+     linear-gradient(120deg,#2a3340,#6b7785 60%,#dfe6ee)}
+  .ov{position:relative;z-index:2;padding:0 28px}
+  .ov .ovar{direction:rtl;font-family:"Amiri",serif;font-size:44px;color:var(--gold);line-height:1.7}
+  .ov .ovtr{font-family:"Source Serif 4",serif;color:var(--warmwhite);font-size:16px;margin-top:10px;opacity:.95}
+  /* legibility treatments */
+  .t-none .ovar,.t-none .ovtr{text-shadow:none}
+  .t-shadow .ovar{text-shadow:0 2px 3px rgba(0,0,0,.6)} .t-shadow .ovtr{text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  .t-halo::before{content:"";position:absolute;inset:0;z-index:1;
+     background:radial-gradient(60% 55% at 50% 52%,rgba(6,10,16,.62) 0%,rgba(6,10,16,.32) 55%,transparent 78%)}
+  .t-halo .ovar{text-shadow:0 1px 10px rgba(0,0,0,.55),0 0 2px rgba(0,0,0,.7)}
+  .t-halo .ovtr{text-shadow:0 1px 6px rgba(0,0,0,.6)}
+  .stagecap{font-size:12px;color:var(--muted);font-family:var(--mono);text-align:center;margin-top:6px}
+
+  /* layout band */
+  .t-lower{place-items:end center;padding-bottom:34px}
+  .safe{position:absolute;inset:5% 6%;border:1px dashed rgba(255,255,255,.18);border-radius:8px;z-index:1}
+
+  /* medallion */
+  .med-row{display:flex;gap:26px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .med{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;
+     background:radial-gradient(circle at 50% 38%,#f3e2b4,#c9a86a);color:#3a2c10;font-weight:700;
+     border:2px solid #e8d5a3;box-shadow:0 2px 10px rgba(0,0,0,.4);font-family:var(--mono)}
+  .ayahglyph{font-family:"Amiri",serif;font-size:58px;color:var(--gold);direction:rtl}
+
+  /* color swatches */
+  .sw{height:56px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:flex-end;padding:6px 8px;font-size:11px;font-family:var(--mono);color:#0b1018;font-weight:700}
+
+  /* motion timeline */
+  .tl{position:relative;height:90px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;margin-top:8px;overflow:hidden}
+  .seg{position:absolute;top:18px;height:54px;border-radius:8px;display:grid;place-items:center;font-size:12px;color:#06210f;font-weight:700;
+     background:linear-gradient(90deg,transparent,rgba(61,220,132,.9) 12%,rgba(61,220,132,.9) 88%,transparent)}
+  .xfade{position:absolute;top:18px;height:54px;width:46px;background:rgba(245,185,74,.25);border-left:1px dashed var(--amber);border-right:1px dashed var(--amber)}
+
+  /* word glow demo */
+  .glow{font-family:"Amiri",serif;direction:rtl;font-size:40px;color:rgba(232,213,163,.5);text-align:center;line-height:1.8}
+  .glow .on{color:var(--gold);text-shadow:0 0 14px rgba(232,213,163,.65)}
+
+  /* app-ui component samples */
+  .btn{display:inline-block;font-family:var(--sans);font-weight:600;font-size:14px;border-radius:10px;padding:9px 16px;border:1px solid var(--line);cursor:default}
+  .btn.primary{background:linear-gradient(180deg,#46e08e,#2bbf6f);color:#04361b;border-color:#1f9c57}
+  .btn.ghost{background:var(--chip);color:var(--ink)}
+  .chip{display:inline-block;font-size:12px;border-radius:999px;padding:3px 10px;border:1px solid var(--line);background:var(--chip);color:var(--muted)}
+  .chip.ok{color:var(--green);border-color:rgba(61,220,132,.35);background:rgba(61,220,132,.12)}
+  .chip.flag{color:var(--amber);border-color:rgba(245,185,74,.35);background:rgba(245,185,74,.12)}
+  .row{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);margin:6px 0}
+  .row .grow{flex:1}
+  .slider{height:6px;border-radius:999px;background:var(--line);position:relative;margin:14px 0}
+  .slider::after{content:"";position:absolute;left:0;top:0;height:6px;width:62%;border-radius:999px;background:linear-gradient(90deg,#2bbf6f,#46e08e)}
+  .knob{position:absolute;left:62%;top:50%;width:16px;height:16px;border-radius:50%;background:#e7eef7;transform:translate(-50%,-50%);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+  .wave{height:60px;border-radius:8px;background:
+     repeating-linear-gradient(90deg,rgba(74,144,217,.55) 0 2px,transparent 2px 5px);
+     mask:radial-gradient(60% 120% at 50% 50%,#000 40%,transparent 100%);border:1px solid var(--line)}
+  footer{margin-top:60px;padding-top:22px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+</style>
+</head>
+<body>
+<header class="hero"><div class="hero-inner">
+  <div class="kicker">Quran Video Pipeline · Design</div>
+  <h1>Design <span class="accent">Moodboard</span></h1>
+  <p class="sub">The agreed visual target for the two design surfaces — the <b>true-alpha overlay</b> (the product) and the <b>app UIs</b> (review screen + audio editor). Built to be iterated with Playwright; references via Mobbin, components via Magic.</p>
+  <div class="meta">
+    <span class="pill">Reverent · calm · legible</span>
+    <span class="pill">Warm gold + soft off-white</span>
+    <span class="pill">Readable over any footage</span>
+    <span class="pill">Reuses the plan's dark token system</span>
+  </div>
+</div></header>
+
+<nav class="toc"><ul>
+  <li><a href="#north">North star</a></li>
+  <li><a href="#type">Typography</a></li>
+  <li><a href="#color">Color</a></li>
+  <li><a href="#legible">Legibility</a></li>
+  <li><a href="#medallion">Medallion</a></li>
+  <li><a href="#layout">Layout</a></li>
+  <li><a href="#motion">Motion</a></li>
+  <li><a href="#app">App UIs</a></li>
+  <li><a href="#refs">References</a></li>
+  <li><a href="#loop">Iterating</a></li>
+</ul></nav>
+
+<div class="wrap">
+
+<section id="north">
+  <h2><span class="num">00</span> North star</h2>
+  <p class="lead">This is a follow-along of the Qur'an over someone's real prayer footage. The design must feel <b>reverent and unobtrusive</b> — the text serves the recitation, never competes with it. Three rules guide every choice below:</p>
+  <div class="grid g3">
+    <div class="panel soft"><h3>Calm, not flashy</h3><p class="small">No hard cuts, no bouncing, no neon. Slow eased fades. The viewer should forget there's software involved.</p></div>
+    <div class="panel soft"><h3>Legible over anything</h3><p class="small">Transparent output has no guaranteed contrast. A soft dark halo behind the text is non-negotiable — it's the single biggest quality lever.</p></div>
+    <div class="panel soft"><h3>Authentic</h3><p class="small">Mushaf-grade Arabic type, an ornate ayah medallion, warm gold — the visual language of the Qur'an, not generic subtitles.</p></div>
+  </div>
+</section>
+
+<section id="type">
+  <h2><span class="num">01</span> Typography</h2>
+  <p class="lead">Arabic carries the whole piece. Specimens below render in live web fonts. <b>Note:</b> the two mushaf-accurate faces we ultimately want — <b>KFGQPC Uthmanic Hafs</b> and <b>Amiri Quran</b> — aren't on Google Fonts; they ship via <code>fonts/download_fonts.sh</code>. Amiri (shown) is the closest GF preview.</p>
+
+  <div class="specimen t-halo" style="position:relative">
+    <div class="face"><span>Amiri — Naskh, Qur'anic <span class="rec">recommended</span></span><span>fonts/download_fonts.sh → Amiri Quran for final</span></div>
+    <div class="ar f-amiri">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>
+    <div class="trline tr-serif">In the name of Allah, the Most Gracious, the Most Merciful</div>
+  </div>
+
+  <div class="grid g2">
+    <div class="specimen"><div class="face"><span>Scheherazade New — Naskh, heavier</span></div><div class="ar f-sche">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div></div>
+    <div class="specimen"><div class="face"><span>Noto Naskh Arabic — neutral</span></div><div class="ar f-noto">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div></div>
+    <div class="specimen"><div class="face"><span>Aref Ruqaa — calligraphic</span></div><div class="ar f-aref">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div></div>
+    <div class="specimen"><div class="face"><span>Reem Kufi — modern, for UI/headings only</span></div><div class="ar f-reem">ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ</div></div>
+  </div>
+
+  <h3>Translation pairing</h3>
+  <p class="small">A calm humanist serif reads as literary and respectful; a clean sans reads as modern/captiony. Recommendation: <b>Source Serif 4</b> for the translation line, warm off-white, ~40% of the Arabic size.</p>
+  <div class="grid g2">
+    <div class="specimen"><div class="face"><span>Source Serif 4 <span class="rec">recommended</span></span></div><div class="trline tr-serif">Guide us to the straight path.</div></div>
+    <div class="specimen"><div class="face"><span>Inter (sans alternative)</span></div><div class="trline tr-sans">Guide us to the straight path.</div></div>
+  </div>
+</section>
+
+<section id="color">
+  <h2><span class="num">02</span> Color</h2>
+  <p class="lead">Warm and quiet. The current <code>render.py</code> gold is good; the translation color should move off cold blue-white toward a warm off-white so the palette feels candle-lit rather than clinical.</p>
+  <div class="grid g3">
+    <div><div class="sw" style="background:#e8d5a3">#e8d5a3 · Arabic gold</div><p class="small">Keep — already in RenderOptions.</p></div>
+    <div><div class="sw" style="background:#f3ecdd;color:#2a2a2a">#f3ecdd · translation</div><p class="small">Warm off-white. Replaces cold (210,220,235).</p></div>
+    <div><div class="sw" style="background:#c9a86a">#c9a86a · medallion</div><p class="small">Deeper gold for the ayah medallion ring.</p></div>
+  </div>
+  <div class="callout info"><span class="lbl">Why warm</span><p class="small" style="margin:4px 0 0">Pure white on warm footage looks like a foreign caption. A warm off-white sits <em>in</em> the scene. Gold + warm-white is the mushaf palette.</p></div>
+</section>
+
+<section id="legible">
+  <h2><span class="num">03</span> Legibility over footage <span class="rec">highest impact</span></h2>
+  <p class="lead">Same text, three treatments, over three kinds of footage. A transparent overlay can land on a bright sky or a busy frame — only the halo survives all of them.</p>
+  <div class="grid g3">
+    <div>
+      <div class="stage ftg-day t-none"><div class="ov"><div class="ovar">صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ</div><div class="ovtr">The path of those You have blessed</div></div></div>
+      <div class="stagecap">no treatment — disappears on light</div>
+    </div>
+    <div>
+      <div class="stage ftg-busy t-shadow"><div class="ov"><div class="ovar">صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ</div><div class="ovtr">The path of those You have blessed</div></div></div>
+      <div class="stagecap">drop shadow only (current) — struggles on busy</div>
+    </div>
+    <div>
+      <div class="stage ftg-mosque t-halo"><div class="ov"><div class="ovar">صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ</div><div class="ovtr">The path of those You have blessed</div></div></div>
+      <div class="stagecap">soft dark halo + shadow <span style="color:var(--green)">✓ recommended</span></div>
+    </div>
+  </div>
+  <div class="callout"><span class="lbl">Implementation note</span><p class="small" style="margin:4px 0 0">In <code>render.py</code> the halo is a low-alpha, gaussian-blurred dark radial drawn behind the text block (a separate RGBA layer composited under the glyphs), strength tunable via a new <code>scrim_alpha</code> option. Keeps true alpha — the halo is part of the overlay, not a background.</p></div>
+</section>
+
+<section id="medallion">
+  <h2><span class="num">04</span> Ayah medallion</h2>
+  <p class="lead">Replace the plain <code>2:255</code> text with the visual language of the mushaf. Two options — the native end-of-ayah glyph <span style="color:var(--gold)">۝</span>, or a drawn gold medallion with the number inside.</p>
+  <div class="panel soft med-row">
+    <div class="ayahglyph">٢٥٥&#x06DD;</div>
+    <div class="med">2:255</div>
+    <div class="med" style="font-family:'Amiri',serif;font-size:22px">٢٥٥</div>
+    <div class="small" style="max-width:360px">Left: native glyph with Arabic-Indic numerals. Middle/right: drawn medallion (latin or arabic numerals). The drawn medallion is the most legible at distance and matches the gold palette.</div>
+  </div>
+</section>
+
+<section id="layout">
+  <h2><span class="num">05</span> Layout &amp; safe area</h2>
+  <p class="lead">Dead-center (<code>y_anchor=0.5</code>) covers faces. For follow-along over footage a <b>lower band</b> is more cinematic and stays clear of the reciter. Always respect a title-safe margin.</p>
+  <div class="grid g2">
+    <div>
+      <div class="stage ftg-mosque t-halo"><div class="safe"></div><div class="ov"><div class="ovar">إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ</div><div class="ovtr">You alone we worship, You alone we ask for help</div></div></div>
+      <div class="stagecap">centered (current default)</div>
+    </div>
+    <div>
+      <div class="stage ftg-mosque t-halo t-lower"><div class="safe"></div><div class="ov"><div class="ovar">إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ</div><div class="ovtr">You alone we worship, You alone we ask for help</div></div></div>
+      <div class="stagecap">lower band <span style="color:var(--green)">✓ recommended default</span></div>
+    </div>
+  </div>
+  <p class="small">Expose as <code>y_anchor</code> (already present) with presets: <code>center</code> (0.5) and <code>lower</code> (~0.78). Dashed box = ~6% title-safe inset.</p>
+</section>
+
+<section id="motion">
+  <h2><span class="num">06</span> Motion</h2>
+  <h3>Eased cross-fades, not blink-to-empty</h3>
+  <p class="lead">Today each ayah fades to zero before the next appears (linear, 350ms). Instead, overlap the tails so one ayah dissolves into the next — and ease it. Calmer, more human.</p>
+  <div class="tl">
+    <div class="seg" style="left:2%;width:40%">ayah n</div>
+    <div class="seg" style="left:38%;width:40%">ayah n+1</div>
+    <div class="xfade" style="left:38%"></div>
+    <div class="seg" style="left:74%;width:24%">n+2…</div>
+    <div class="xfade" style="left:74%"></div>
+  </div>
+  <p class="small">Amber zones = overlapping eased cross-fade (~350–500ms, ease-in-out). Add a 4–6px upward drift on entrance. Respect waqf: never yank text away during a pause.</p>
+
+  <h3>Word-by-word glow <span class="chip">Phase 5 · opt-in</span></h3>
+  <p class="lead">The recited word softly brightens in sync — alive, not karaoke-harsh. Slots into the existing <code>_word_alpha</code> hook in <code>render.py</code>.</p>
+  <div class="panel soft">
+    <div class="glow">غَيْرِ <span class="on">ٱلْمَغْضُوبِ</span> عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ</div>
+  </div>
+  <p class="small">Inactive words sit at ~50% gold; the active word goes full strength with a soft warm glow (no hard outline, no color change).</p>
+</section>
+
+<section id="app">
+  <h2><span class="num">07</span> App UIs — one design system</h2>
+  <p class="lead">The review screen (<code>overlay/review.py</code>) and audio editor (<code>audio/editor.py</code>) should share one system, promoted from the tokens already in <code>prayer-overlay-redesign-plan.html</code>. Below: the building blocks they'd both use.</p>
+
+  <div class="grid g2">
+    <div class="panel">
+      <h3 style="margin-top:4px">Controls</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <span class="btn primary">Finish &amp; render</span>
+        <span class="btn ghost">Preview</span>
+        <span class="chip ok">confident</span>
+        <span class="chip flag">needs review</span>
+      </div>
+      <div class="slider"><div class="knob"></div></div>
+      <p class="small" style="margin:2px 0 0">Buttons, status chips (drive confidence flagging), and the slider used throughout the editor's effect rack.</p>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top:4px">Span row (review)</h3>
+      <div class="row"><span class="chip ok">96%</span><span class="grow">Al-Baqarah <b>2:255</b> · 0:12 → 0:41</span><span class="btn ghost" style="padding:5px 10px">▶</span></div>
+      <div class="row"><span class="chip flag">71%</span><span class="grow">Al-Baqarah <b>2:256</b> · 0:41 → 1:03</span><span class="btn ghost" style="padding:5px 10px">▶</span></div>
+      <p class="small" style="margin:6px 0 0">Editable surah:ayah + boundaries + per-span playback, confidence-colored.</p>
+    </div>
+  </div>
+  <div class="panel">
+    <h3 style="margin-top:4px">Waveform (editor)</h3>
+    <div class="wave"></div>
+    <p class="small" style="margin:8px 0 0">Calm blue waveform on panel-dark, gold playhead, region handles for trims. A/B preview button pair sits to the right (server-rendered, exact).</p>
+  </div>
+
+  <div class="callout"><span class="lbl">Direction</span><p class="small" style="margin:4px 0 0">Reverent product, <em>confident-but-quiet</em> tooling. Generous spacing, one accent (green) for primary actions, gold reserved for Qur'anic context. Keyboard shortcuts and smooth 150ms transitions make it feel "human."</p></div>
+</section>
+
+<section id="refs">
+  <h2><span class="num">08</span> References</h2>
+  <p class="lead">Pull live, real-app references with the <b>Mobbin</b> MCP (authenticate locally first — see <code>docs/design-mcps.md</code>). Search patterns worth pulling:</p>
+  <div class="grid g2">
+    <div class="panel soft"><h3>For the review screen</h3><ul class="clean small">
+      <li>Timeline / clip editors (video, podcast tools)</li>
+      <li>Review &amp; approval / confidence-flag flows</li>
+      <li>Editable data tables with inline play</li>
+    </ul></div>
+    <div class="panel soft"><h3>For the audio editor</h3><ul class="clean small">
+      <li>Waveform editors &amp; trimmers</li>
+      <li>Slider-heavy settings / mixer panels</li>
+      <li>Saveable preset pickers</li>
+    </ul></div>
+  </div>
+  <p class="small">Generate candidate components from chosen references with the <b>Magic</b> MCP (<code>/ui …</code>), then translate the look into our Flask single-pages (treat Magic output as snippets, not drop-in React).</p>
+</section>
+
+<section id="loop">
+  <h2><span class="num">09</span> Iterating with the MCPs</h2>
+  <ol class="clean">
+    <li><b>Reference</b> — Mobbin: pull real UI screens for the app surfaces.</li>
+    <li><b>Generate</b> — Magic: draft components from the references.</li>
+    <li><b>Typeset</b> — Google Fonts: lock the translation face + GF Arabic previews.</li>
+    <li><b>See &amp; tune</b> — Playwright: screenshot this moodboard + the live pages, critique, adjust, repeat.</li>
+    <li><b>Apply</b> — port the agreed tokens into <code>render.py</code> <code>RenderOptions</code> + a shared app CSS (the follow-up phase).</li>
+  </ol>
+  <div class="callout warn"><span class="lbl">Remote-session caveat</span><p class="small" style="margin:4px 0 0">Mobbin (OAuth) and Magic (API key) run in your <em>local</em> Claude Code. This moodboard was hand-built as the starting target; swap in Mobbin references and Magic drafts as you go.</p></div>
+</section>
+
+<footer>
+  Prayer Overlay · Design Moodboard — companion to <code>docs/prayer-overlay-redesign-plan.html</code> and <code>docs/design-mcps.md</code>.
+  Type specimens render via Google Fonts; final Arabic uses Amiri Quran / KFGQPC Uthmanic Hafs from <code>fonts/</code>.
+</footer>
+</div>
+</body>
+</html>

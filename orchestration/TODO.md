@@ -5,6 +5,20 @@ Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /
 multi-checkpoint pipeline has been removed; the codebase is now just the
 `qvp/overlay/` pipeline plus the reused transcription + Quran-data layers.
 
+## Design-step MCPs + Moodboard  (active — branch `claude/mcps-design-guidance-olra3t`)
+Stand up MCP tooling for the *design* step and produce a moodboard that locks the
+visual target for (A) the alpha overlay and (B) the app UIs (`review.py`,`editor.py`).
+- [x] `.mcp.json`: playwright (local) · google-fonts (http) · mobbin (http, OAuth) · magic (npx, API key)
+- [x] `docs/design-mcps.md` — role of each + setup + auth/key caveats
+      (Mobbin OAuth + Magic key are user-local; remote session can't auth them)
+- [x] `docs/design-moodboard.html` — references, typography candidates, palette,
+      overlay mockups (scrim/halo, ۝ medallion, layout, eased cross-fade, word-glow),
+      app-UI design-system direction. Reuses the plan's dark token palette.
+- [ ] Baseline screenshots via Playwright — **must run locally** (Chromium download
+      blocked in the remote container; MCP wired + binary runs there)
+- [ ] Follow-up apply phase (after moodboard approval): port tokens → `RenderOptions`
+      defaults + extract a shared app CSS for review.py + editor.py
+
 ## CI — GitHub Actions  ✅ done
 - [x] `.github/workflows/ci.yml`: ruff lint + format check, pytest on py3.11/3.12
 - [x] `pyproject.toml` ruff config (F/E/W/I/UP/B/SIM/C90) + pytest config
