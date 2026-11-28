@@ -22,6 +22,7 @@ from qvp.overlay.corpus import load_corpus
 from qvp.overlay.montage import (
     assign_rakats,
     cut_audio_montage,
+    flag_quotations,
     merge_spans_into_runs,
 )
 from qvp.overlay.render import RenderOptions
@@ -54,9 +55,15 @@ def transcribe(audio_path: str, out_dir: str, config: dict | None = None) -> lis
 
 
 def locate_recitation(word_stream: list[dict]) -> list[AyahSpan]:
-    """Align the word stream to the Quran corpus → ordered ayah spans."""
+    """Align the word stream to the Quran corpus → ordered ayah spans.
+
+    Quranic phrases quoted in du'a come back flagged ``drop`` (see
+    :func:`flag_quotations`); the review screen can restore them.
+    """
     corpus = load_corpus()
-    return align_stream(word_stream, corpus)
+    spans = align_stream(word_stream, corpus)
+    flag_quotations(spans)
+    return spans
 
 
 def build_runs(spans: list[AyahSpan]) -> list[RecitationRun]:
@@ -122,6 +129,21 @@ def run_detect(
 # ---- Stage 2: render --------------------------------------------------
 
 
+def _translations(runs: list[RecitationRun]) -> dict[str, str]:
+    """English (Sahih International) for every ayah in the montage."""
+    from qvp.quran.api import get_english
+
+    out: dict[str, str] = {}
+    for run in runs:
+        for span in run.spans:
+            if span.ref not in out:
+                try:
+                    out[span.ref] = get_english(span.surah, span.ayah) or ""
+                except Exception:
+                    out[span.ref] = ""
+    return out
+
+
 def runs_for_render(out_dir: str) -> list[RecitationRun]:
     """Rebuild recitation runs from the (possibly reviewed) ``spans.json``.
 
@@ -157,13 +179,27 @@ def run_render(
     source = _source_audio(out_dir, audio_path)
     rec_audio = None
     if source:
-        rec_audio = os.path.join(out_dir, "recitation_audio.m4a")
+        # WAV: sample-exact, so the track lines up with the frames; the
+        # encoder compresses it to AAC inside the overlay file.
+        rec_audio = os.path.join(out_dir, "recitation_audio.wav")
         try:
             cut_audio_montage(source, runs, rec_audio)
-        except Exception:
-            rec_audio = None  # encode a silent overlay if audio cutting fails
+        except Exception as exc:
+            print(
+                f"  WARNING: could not cut the recitation audio ({exc}); "
+                "the overlay will be silent."
+            )
+            rec_audio = None
 
-    encode_overlay(runs, out_path, fps=fps, opts=opts, audio_path=rec_audio)
+    translations = _translations(runs) if opts.show_translation else {}
+    encode_overlay(
+        runs,
+        out_path,
+        fps=fps,
+        opts=opts,
+        audio_path=rec_audio,
+        translations=translations,
+    )
     return {"overlay": out_path, "n_runs": len(runs)}
 
 

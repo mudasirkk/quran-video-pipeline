@@ -58,9 +58,9 @@ def test_run_overlay_writes_checkpoints(tmp_path):
     assert summary["n_runs"] == 2
     assert summary["overlay"] is None  # do_encode=False
 
-    spans = json.loads((tmp_path / "spans.json").read_text())
-    runs = json.loads((tmp_path / "runs.json").read_text())
-    cuts = json.loads((tmp_path / "cuts.json").read_text())
+    spans = json.loads((tmp_path / "spans.json").read_text(encoding="utf-8"))
+    runs = json.loads((tmp_path / "runs.json").read_text(encoding="utf-8"))
+    cuts = json.loads((tmp_path / "cuts.json").read_text(encoding="utf-8"))
 
     refs = {s["ref"] for s in spans}
     assert {"1:1", "112:1", "112:4"} <= refs  # Fatiha + Ikhlas recovered
@@ -85,7 +85,7 @@ def test_run_overlay_no_recitation(tmp_path):
         do_encode=False,
     )
     assert summary["n_runs"] == 0
-    assert json.loads((tmp_path / "runs.json").read_text()) == []
+    assert json.loads((tmp_path / "runs.json").read_text(encoding="utf-8")) == []
 
 
 def test_run_detect_reports_needs_review(tmp_path):
@@ -104,11 +104,13 @@ def test_runs_for_render_reflects_reviewed_spans(tmp_path):
     run_detect("fake.m4a", out_dir=str(tmp_path), word_stream=_build_two_rakats(corpus))
     assert len(runs_for_render(str(tmp_path))) == 2
     # Simulate a reviewer dropping every span in the first rakat.
-    spans = json.loads((tmp_path / "spans.json").read_text())
+    spans = json.loads((tmp_path / "spans.json").read_text(encoding="utf-8"))
     for s in spans:
         if s["surah"] == 1 and s["start_ms"] < 10_000:
             s["drop"] = True
-    (tmp_path / "spans.json").write_text(json.dumps(spans, ensure_ascii=False))
+    (tmp_path / "spans.json").write_text(
+        json.dumps(spans, ensure_ascii=False), encoding="utf-8"
+    )
     assert len(runs_for_render(str(tmp_path))) == 1  # first rakat removed
 
 

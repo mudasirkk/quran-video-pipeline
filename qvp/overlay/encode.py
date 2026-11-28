@@ -17,7 +17,15 @@ import os
 import shutil
 import subprocess
 
-from qvp.overlay.render import RenderOptions, frame_bytes, render_ayah_frame
+from PIL import Image
+
+from qvp.overlay.render import (
+    RenderOptions,
+    _ayah_alpha,
+    fade,
+    frame_bytes,
+    render_ayah_layer,
+)
 from qvp.overlay.spans import RecitationRun
 
 # ---- ffmpeg command building (pure, unit-testable) --------------------
@@ -86,24 +94,59 @@ def iter_run_frames(
     opts: RenderOptions,
     translations: dict[str, str] | None = None,
 ):
-    """Yield RGBA frame bytes for one run, time-collapsed to start at 0.
+    """Yield RGBA frame bytes for one run, time-collapsed to start at 0."""
+    yield from iter_montage_frames([run], fps, opts, translations)
 
-    The run's absolute timeline is shifted so the montage is gap-free: a
-    frame's lookup time is ``run.start_ms + offset``, but output position is
-    contiguous from the previous run.
+
+def montage_times(runs: list[RecitationRun], fps: int):
+    """Yield ``(run, source_ms)`` for every output frame of the montage.
+
+    Frames are placed on one global output clock (frame ``k`` at
+    ``k / fps``) and mapped back to the source recording.  Rounding each
+    run's frame count separately would let picture and sound drift apart
+    by up to half a frame per run -- noticeable after dozens of runs.
     """
+    total_ms = sum(r.duration_ms for r in runs)
+    n_frames = round(total_ms * fps / 1000)
+    ri, run_out_start = 0, 0.0
+    for k in range(n_frames):
+        tau = k * 1000 / fps
+        while ri < len(runs) - 1 and tau >= run_out_start + runs[ri].duration_ms:
+            run_out_start += runs[ri].duration_ms
+            ri += 1
+        run = runs[ri]
+        yield run, run.start_ms + int(tau - run_out_start)
+
+
+def iter_montage_frames(
+    runs: list[RecitationRun],
+    fps: int,
+    opts: RenderOptions,
+    translations: dict[str, str] | None = None,
+):
+    """Yield RGBA frame bytes for the whole montage (all runs, in order)."""
     translations = translations or {}
-    n_frames = max(1, round(run.duration_ms / 1000 * fps))
-    spans = run.spans
-    si = 0
-    for f in range(n_frames):
-        t_ms = run.start_ms + int(f / fps * 1000)
-        # Advance to the span covering t_ms (spans are time-ordered).
+    blank = frame_bytes(Image.new("RGBA", (opts.width, opts.height), (0, 0, 0, 0)))
+    full: dict[int, bytes] = {}  # id(span) -> bytes of its fully opaque frame
+    cur_run, si = None, 0
+    for run, t_ms in montage_times(runs, fps):
+        if run is not cur_run:
+            cur_run, si = run, 0
+        spans = run.spans
         while si + 1 < len(spans) and t_ms >= spans[si + 1].start_ms:
             si += 1
         span = spans[si]
+        alpha = _ayah_alpha(span, t_ms, opts.fade_ms)
+        if alpha <= 0:
+            yield blank
+            continue
         tr = translations.get(span.ref, "")
-        yield frame_bytes(render_ayah_frame(span, t_ms, opts, translation=tr))
+        if alpha >= 1:
+            if id(span) not in full:
+                full = {id(span): frame_bytes(render_ayah_layer(span, opts, tr))}
+            yield full[id(span)]
+        else:
+            yield frame_bytes(fade(render_ayah_layer(span, opts, tr), alpha))
 
 
 # ---- Driving ffmpeg ----------------------------------------------------
@@ -146,9 +189,8 @@ def encode_overlay(
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     assert proc.stdin is not None
     try:
-        for run in runs:
-            for fb in iter_run_frames(run, fps, opts, translations):
-                proc.stdin.write(fb)
+        for fb in iter_montage_frames(runs, fps, opts, translations):
+            proc.stdin.write(fb)
     finally:
         proc.stdin.close()
         rc = proc.wait()

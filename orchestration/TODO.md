@@ -30,13 +30,15 @@ multi-checkpoint pipeline has been removed; the codebase is now just the
 - [x] `qvp/overlay/dhikr.py` — dhikr lexicon (takbeer/tasbeeh/tashahhud/salam) matcher
 - [x] `qvp/overlay/aligner.py` — anchor-seeded Smith–Waterman → labeled ayah spans
 - [x] Drop non-recitation automatically (anything not aligned to contiguous Quran)
-- [ ] Validate against 3–5 real Taraweeh recordings (needs sample audio + Whisper)
+- [x] Validated on a real 85-min Taraweeh recording (Region-2.wav): 0 missed ayahs
+- [ ] Validate on 2–4 more recordings (different reciters / rooms)
 
 ## Phase 2 — End-to-end montage (headless)
 - [x] `qvp/overlay/spans.py` — AyahSpan / RecitationRun dataclasses + cuts.json EDL
 - [x] `qvp/overlay/pipeline.py` — ingest → transcribe → align → render → montage
 - [x] `qvp/overlay/cli.py` — single `qvp overlay <audio>` command
-- [ ] Merge spans into runs, cut audio + overlay together, concat
+- [x] Merge spans into runs, cut audio + overlay together, concat
+      (audio export was silently failing on .m4a — fixed; frames on one global clock)
 
 ## Phase 3 — Single review screen  ✅ done
 - [x] `qvp/overlay/review.py` — one Flask page: span timeline + editable table
@@ -60,8 +62,14 @@ Decisions: Stripe billing · serverless GPU (recommended) · FastAPI + React (re
 - [ ] Opt-in word-by-word glow (reuse DTW path)
 - [ ] WebM + green-matte fallback exports; translation/transliteration toggles
 
-## Open milestone (blocks production)
-- [ ] Validate detection accuracy on real Taraweeh audio (needs sample + Whisper deps)
+## Real-audio fixes (from the Region-2 validation run)
+- [x] Pause-chunked transcription (long-form pass skipped 10-20 s stretches)
+- [x] Rakats from any Fatiha ayah (silent Basmala) incl. Fatiha-only rakats
+- [x] Flag du'a quotations / one-word collisions as `drop` (review can restore)
+- [x] Uthmani text with diacritics, wrapped + auto-shrunk ayahs, wrapped translation
+- [x] Translations were never passed to the encoder — wired
+- [ ] Recordings are often very quiet; consider loudness-normalizing the montage
+      audio by default when `--audio-edit` isn't used
 
 ## Audio cleanup / editor for the overlay pipeline (replaces Audacity)
 Branch `claude/overlay-audio-editor`. Approved: interactive browser editor only

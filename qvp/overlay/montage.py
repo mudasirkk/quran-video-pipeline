@@ -14,6 +14,9 @@ from qvp.overlay.spans import AyahSpan, RecitationRun
 # Spans separated by less than this are kept in the same run (no cut).
 DEFAULT_MAX_GAP_MS = 400
 
+# Fade applied at each audio splice so cuts don't click (length unchanged).
+CUT_FADE_MS = 10
+
 
 def merge_spans_into_runs(
     spans: list[AyahSpan], max_gap_ms: int = DEFAULT_MAX_GAP_MS
@@ -40,28 +43,128 @@ def merge_spans_into_runs(
     return runs
 
 
+def starts_rakat(span: AyahSpan, prev: AyahSpan | None) -> bool:
+    """True when ``span`` begins a new Al-Fatiha, i.e. a new rakat.
+
+    Any Fatiha ayah can be the first one heard -- many imams recite the
+    Basmala (1:1) silently.  A Fatiha restarts when it follows non-Fatiha
+    recitation, or follows another Fatiha without moving forward (a rakat
+    with only Al-Fatiha, as in the last rakats of a fard prayer).
+    """
+    if span.surah != 1:
+        return False
+    return prev is None or prev.surah != 1 or span.ayah <= prev.ayah
+
+
 def assign_rakats(runs: list[RecitationRun]) -> None:
     """Tag each run with a rakat number (in place).
 
-    Heuristic: a rakat starts at Al-Fatiha.  The counter increments the
-    first time a run's recitation begins with surah 1, ayah 1.  Runs before
-    any Fatiha (e.g. an opening) get rakat 1.
+    Each new Al-Fatiha (see :func:`starts_rakat`) starts a rakat; a Fatiha
+    split into several runs by pauses counts once.  Runs before any Fatiha
+    (e.g. an opening) get rakat 1.
     """
     rakat = 0
+    prev: AyahSpan | None = None
     for run in runs:
-        starts_fatiha = bool(run.spans) and (
-            run.spans[0].surah == 1 and run.spans[0].ayah == 1
-        )
-        if starts_fatiha:
+        if run.spans and starts_rakat(run.spans[0], prev):
             rakat += 1
         run.rakat = max(1, rakat)
+        if run.spans:
+            prev = run.spans[-1]
+
+
+# Quotations: a later passage in the same rakat that is not a forward
+# continuation of the recitation and is at most this many ayahs long.
+QUOTE_MAX_AYAHS = 2
+# How far ahead (in ayahs, mushaf order) a passage may jump and still count
+# as continuing the recitation (skipped ayahs / next surah).
+CONTINUATION_MAX_JUMP = 40
+# Ayahs the reciter (or Whisper) may skip inside one passage.
+PASSAGE_SKIP_TOLERANCE = 2
+
+
+def flag_quotations(spans: list[AyahSpan]) -> list[AyahSpan]:
+    """Mark short out-of-sequence Quran fragments as ``drop`` (in place).
+
+    Qunut and closing du'a quote short Quranic phrases ("ربنا تقبل منا ..."
+    = 2:127, "يعلم خائنة الأعين" = 40:19), and a lone word can collide with
+    a one-word ayah ("ألم" of 105:1 vs "الم" = 2:1).  These align to the
+    corpus like recitation but do not belong to the rakat's passage.
+
+    Per rakat (Al-Fatiha delimits rakats), spans are grouped into
+    mushaf-contiguous passages.  Starting from the rakat's first substantial
+    passage, the
+    others are kept if they continue it in mushaf order (forwards after it,
+    backwards before it) or are long enough to be recitation in their own
+    right; short fragments that do neither are flagged.  Flagged spans stay
+    in ``spans.json`` so the review screen can restore them.
+
+    Returns the flagged spans.
+    """
+    flagged: list[AyahSpan] = []
+    for passages in _rakat_passages(spans):
+        if len(passages) < 2:
+            continue
+        # The rakat's recitation: its first substantial passage (else the
+        # longest one) -- quotations and collisions are short.
+        anchor = next(
+            (k for k, p in enumerate(passages) if len(p) > QUOTE_MAX_AYAHS),
+            max(range(len(passages)), key=lambda k: len(passages[k])),
+        )
+        for order, step in (
+            (range(anchor + 1, len(passages)), 1),
+            (range(anchor - 1, -1, -1), -1),
+        ):
+            edge = passages[anchor][-1][0] if step == 1 else passages[anchor][0][0]
+            for k in order:
+                p = passages[k]
+                if step == 1:
+                    near = edge - 1 <= p[0][0] <= edge + CONTINUATION_MAX_JUMP
+                else:
+                    near = edge - CONTINUATION_MAX_JUMP <= p[-1][0] <= edge + 1
+                if near or len(p) > QUOTE_MAX_AYAHS:
+                    edge = p[-1][0] if step == 1 else p[0][0]
+                    continue
+                for _, s in p:
+                    s.drop = True
+                    flagged.append(s)
+    return flagged
+
+
+def _rakat_passages(spans: list[AyahSpan]):
+    """Yield, per rakat, its non-Fatiha mushaf-contiguous passages.
+
+    Each passage is a list of ``(mushaf_position, span)``.
+    """
+    from qvp.overlay.corpus import ayah_order
+
+    rakat: list[list[tuple[int, AyahSpan]]] = []
+    prev: AyahSpan | None = None
+    for span in sorted(spans, key=lambda s: s.start_ms):
+        if span.drop:
+            continue
+        new_rakat = starts_rakat(span, prev)
+        prev = span
+        if new_rakat and rakat:
+            yield rakat
+            rakat = []
+        if span.surah == 1:
+            continue
+        pos = ayah_order(span.surah, span.ayah)
+        last = rakat[-1][-1][0] if rakat else None
+        if last is not None and last <= pos <= last + 1 + PASSAGE_SKIP_TOLERANCE:
+            rakat[-1].append((pos, span))
+        else:
+            rakat.append([(pos, span)])
+    if rakat:
+        yield rakat
 
 
 def cut_audio_montage(input_audio: str, runs: list[RecitationRun], out_path: str):
     """Concatenate the audio of all runs into one montage track.
 
     Uses pydub (ffmpeg under the hood).  The result lines up 1:1 with the
-    frames produced by :func:`qvp.overlay.encode.iter_run_frames`.
+    frames produced by :func:`qvp.overlay.encode.iter_montage_frames`.
 
     Returns ``out_path``.
     """
@@ -70,7 +173,14 @@ def cut_audio_montage(input_audio: str, runs: list[RecitationRun], out_path: str
     src = AudioSegment.from_file(input_audio)
     montage = AudioSegment.empty()
     for run in runs:
-        montage += src[run.start_ms : run.end_ms]
-    fmt = out_path.rsplit(".", 1)[-1]
-    montage.export(out_path, format=fmt)
+        piece = src[run.start_ms : run.end_ms]
+        if len(piece) > 4 * CUT_FADE_MS:  # soften the splice (no clicks)
+            piece = piece.fade_in(CUT_FADE_MS).fade_out(CUT_FADE_MS)
+        montage += piece
+    ext = out_path.rsplit(".", 1)[-1].lower()
+    # pydub passes the extension to ffmpeg as the muxer name; "m4a" is not
+    # one (its muxer is "ipod"), which used to make every export fail.
+    fmt = {"m4a": "ipod"}.get(ext, ext)
+    codec = "aac" if ext in ("m4a", "mp4", "aac") else None
+    montage.export(out_path, format=fmt, codec=codec)
     return out_path

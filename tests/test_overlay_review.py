@@ -68,13 +68,13 @@ def test_apply_edits_rederives_and_refreshes_text(tmp_path):
     assert summary["n_runs"] == 1  # 100ms gap → one run
     assert summary["n_spans"] == 2
 
-    saved = json.loads((tmp_path / "spans.json").read_text())
+    saved = json.loads((tmp_path / "spans.json").read_text(encoding="utf-8"))
     # Canonical text refreshed from corpus for the edited span.
     s2 = next(s for s in saved if s["ayah"] == 2)
     assert s2["text"].strip() != "" and s2["confidence"] == 1.0
     # runs.json + cuts.json were re-derived.
     assert (tmp_path / "runs.json").exists()
-    cuts = json.loads((tmp_path / "cuts.json").read_text())
+    cuts = json.loads((tmp_path / "cuts.json").read_text(encoding="utf-8"))
     assert cuts["runs"][0]["o"] == "00:00:02.050"
 
 
@@ -84,7 +84,7 @@ def test_apply_edits_drop_excludes_from_runs(tmp_path):
     summary = apply_edits(str(tmp_path), edited)
     assert summary["n_spans"] == 1
     assert summary["n_runs"] == 1
-    runs = json.loads((tmp_path / "runs.json").read_text())
+    runs = json.loads((tmp_path / "runs.json").read_text(encoding="utf-8"))
     assert runs[0]["ayah_range"] == "1:1"
 
 

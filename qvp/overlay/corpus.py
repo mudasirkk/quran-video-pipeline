@@ -121,3 +121,19 @@ def verse_word_count(corpus: Corpus, surah: int, ayah: int) -> int:
     """Number of (normalized) words in a given ayah."""
     text = corpus.verse_text.get((surah, ayah), "")
     return len(normalize_arabic(text).split())
+
+
+@lru_cache(maxsize=1)
+def _ayah_offsets() -> tuple[int, ...]:
+    """Cumulative ayah count before each surah (index = surah number)."""
+    import pyquran as pq
+
+    offsets = [0, 0]
+    for surah in range(1, 115):
+        offsets.append(offsets[-1] + len(pq.quran.get_sura(surah)))
+    return tuple(offsets)
+
+
+def ayah_order(surah: int, ayah: int) -> int:
+    """Position of an ayah in mushaf order (1:1 -> 1, 114:6 -> 6236)."""
+    return _ayah_offsets()[surah] + ayah

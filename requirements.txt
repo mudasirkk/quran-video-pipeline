@@ -17,8 +17,8 @@ ffmpeg-downloader            # Fetch an ffmpeg binary (pydub + alpha encoding)
 
 # === Alpha Frame Rendering ===
 Pillow>=10.0                 # RGBA frame rendering
-arabic-reshaper              # Arabic glyph shaping (optional but recommended)
-python-bidi                  # RTL reordering for Arabic (optional but recommended)
+arabic-reshaper              # Arabic glyph shaping (required by the renderer)
+python-bidi                  # RTL reordering for Arabic (required by the renderer)
 
 # === Audio cleanup / editor (replaces the Audacity step) ===
 numpy                        # array ops for the effects chain + waveform peaks
