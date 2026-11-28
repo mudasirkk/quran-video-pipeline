@@ -29,9 +29,9 @@ def test_frame_is_transparent_rgba():
     # Corners are fully transparent (no background).
     assert img.getpixel((0, 0))[3] == 0
     assert img.getpixel((639, 359))[3] == 0
-    # Something was drawn somewhere (alpha > 0 in the band of pixels).
-    alpha_max = max(img.getpixel((x, 180))[3] for x in range(0, 640, 8))
-    assert alpha_max > 0
+    # Something was drawn, inside the frame.  (Don't probe one pixel row:
+    # where the line gaps fall depends on which font the machine has.)
+    assert img.getchannel("A").getbbox() is not None
     # The translation is actually rendered below the Arabic (regression
     # guard: fractional alpha must not floor to 0).
     wide = RenderOptions(width=1280, height=720)  # Arabic fits one line
