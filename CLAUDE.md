@@ -47,7 +47,7 @@ transcribe → align to Quran corpus → merge recitation runs → render RGBA �
 
 | Step | Module | Output |
 |---|---|---|
-| Transcribe full audio (Whisper) | `qvp/transcribe/full_transcriber.py` (subprocess worker + `model_loader.py`) | `word_stream.json` |
+| Transcribe full audio (Whisper) | `qvp/transcribe/full_transcriber.py` (subprocess worker + `model_loader.py`; `chunking.py` cuts the audio at pauses into ≤20 s clips decoded in batch) | `word_stream.json` |
 | **Locate recitation** (accuracy core) | `qvp/overlay/aligner.py` + `corpus.py` + `dhikr.py` | `AyahSpan`s |
 | Merge spans → runs, derive rakats, cut audio | `qvp/overlay/montage.py` | `RecitationRun`s, `cuts.json` |
 | Render transparent frames | `qvp/overlay/render.py` | RGBA frames (piped) |
@@ -103,17 +103,21 @@ can re-trim your own footage to match.
 
 ## Tech stack
 
-faster-whisper (Tarteel models) · pyquran · Pillow (+ optional arabic-reshaper
-/ python-bidi) · ffmpeg (ProRes 4444 / VP9 alpha) · pydub. Free by default;
+faster-whisper (Tarteel models) · pyquran · Pillow + arabic-reshaper /
+python-bidi (`qvp/overlay/arabic_text.py` places each haraka on its letter —
+Pillow here has no libraqm; display text is Uthmani from the local
+alquran.cloud cache) · ffmpeg (ProRes 4444 / VP9 alpha) · pydub. Free by default;
 runs locally on Mac/GPU/CPU or on a free Colab GPU. No cloud APIs required.
 
 ## Status / roadmap
 
-Built: accuracy core, alpha render + encode, montage, CLI (Phases 0–2).
-Not yet wired: the single browser review screen (Phase 3), Colab notebook
-(Phase 4), opt-in word-by-word glow (Phase 5). The aligner is validated on
-synthetic streams; validation on real Taraweeh audio is the open milestone.
-See `orchestration/TODO.md`.
+Built: accuracy core, alpha render + encode, montage, CLI, review screen
+(Phases 0–3). Validated end-to-end on a real 85-min Taraweeh recording
+(11 rakats, Al-Baqarah 2:1–2:141 + Al-Fil): every recited ayah found; du'a
+quotations of Quran flagged `drop` by `montage.flag_quotations`; rakats
+numbered from each Al-Fatiha (`montage.starts_rakat`, Basmala optional).
+Not yet: Colab notebook / hosted platform (Phase 4), opt-in word-by-word
+glow (Phase 5). See `orchestration/TODO.md`.
 
 ## Orchestration
 **Any task greater than 3 steps requires a To-Do list in `orchestration/TODO.md`

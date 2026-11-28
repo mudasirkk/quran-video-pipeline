@@ -30,6 +30,50 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
 
+def _transcribe(model, audio_path: str, whisper_cfg: dict, language: str):
+    """Run Whisper; returns ``(segments_iter, info)``.
+
+    Default ``chunking: pauses`` cuts the audio at the reciter's pauses into
+    clips of at most ~20 s and decodes them independently in batch (see
+    :mod:`qvp.transcribe.chunking`).  One long-form pass over a full prayer
+    recording drifts: it skips 10-20 s stretches of recitation and glues
+    that time onto a single "word".  ``chunking: vad`` keeps the old pass.
+    """
+    if whisper_cfg.get("chunking", "pauses") != "pauses":
+        return model.transcribe(
+            audio_path,
+            language=language,
+            word_timestamps=True,
+            task="transcribe",
+            vad_filter=True,
+            vad_parameters=dict(min_silence_duration_ms=500),
+        )
+
+    from faster_whisper import BatchedInferencePipeline
+    from faster_whisper.audio import decode_audio
+
+    from qvp.transcribe.chunking import plan_chunks
+
+    audio = decode_audio(audio_path, sampling_rate=16000)
+    clips = plan_chunks(audio)
+    speech_min = sum(c["end"] - c["start"] for c in clips) / 60
+    total_min = len(audio) / 16000 / 60
+    print(
+        f"  Chunking: {len(clips)} pause-delimited clips "
+        f"({speech_min:.1f} min of speech out of {total_min:.1f} min)"
+    )
+    pipeline = BatchedInferencePipeline(model=model)
+    return pipeline.transcribe(
+        audio,
+        language=language,
+        task="transcribe",
+        word_timestamps=True,
+        clip_timestamps=clips,
+        batch_size=int(whisper_cfg.get("batch_size", 16)),
+        beam_size=int(whisper_cfg.get("beam_size", 5)),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="Path to JSON config file")
@@ -58,15 +102,7 @@ def main():
     # --- Transcribe -----------------------------------------------------------
     t0 = time.time()
 
-    transcribe_kwargs = dict(
-        language=language,
-        word_timestamps=True,
-        task="transcribe",
-        vad_filter=True,
-        vad_parameters=dict(min_silence_duration_ms=500),
-    )
-
-    segments_iter, info = model.transcribe(audio_path, **transcribe_kwargs)
+    segments_iter, info = _transcribe(model, audio_path, whisper_cfg, language)
 
     print(
         f"  Detected language: {info.language} (prob={info.language_probability:.2f})"

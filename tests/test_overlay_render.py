@@ -32,11 +32,14 @@ def test_frame_is_transparent_rgba():
     # Something was drawn somewhere (alpha > 0 in the band of pixels).
     alpha_max = max(img.getpixel((x, 180))[3] for x in range(0, 640, 8))
     assert alpha_max > 0
-    # Translation line below center is actually rendered (regression guard:
-    # fractional alpha must not floor to 0).
-    tr_row = 180 + opts.arabic_size + 40
-    tr_alpha = max(img.getpixel((x, tr_row))[3] for x in range(0, 640, 4))
-    assert tr_alpha > 0
+    # The translation is actually rendered below the Arabic (regression
+    # guard: fractional alpha must not floor to 0).
+    wide = RenderOptions(width=1280, height=720)  # Arabic fits one line
+    img = render_ayah_frame(span, 1000, wide, translation="In the name of God")
+    bare = render_ayah_frame(span, 1000, wide)
+    _, top, _, bottom = img.getchannel("A").getbbox()
+    _, bare_top, _, bare_bottom = bare.getchannel("A").getbbox()
+    assert bottom - top > bare_bottom - bare_top + opts.translation_size // 2
 
 
 def test_frame_transparent_outside_ayah_window():
@@ -108,3 +111,55 @@ def test_edl_shape():
     assert edl["total_recitation"] == "00:00:02.000"
     # round-trips through JSON
     assert json.loads(json.dumps(edl))["runs"][0]["ayahs"] == "1:1"
+
+
+def test_montage_clock_does_not_drift():
+    from qvp.overlay.encode import montage_times
+    from qvp.overlay.spans import RecitationRun
+
+    # 50 runs of 1017 ms: per-run rounding would gain/lose ~0.5 frame each.
+    runs = [
+        RecitationRun(
+            i * 5000, i * 5000 + 1017, [_span(2, i + 1, i * 5000, i * 5000 + 1017)]
+        )
+        for i in range(50)
+    ]
+    times = list(montage_times(runs, 30))
+    assert len(times) == round(50 * 1017 * 30 / 1000)
+    # the last frame maps into the last run, within one frame of its end
+    run, t = times[-1]
+    assert run is runs[-1] and run.end_ms - t <= 1000 / 30 + 1
+    # every frame's source time lies inside its run
+    assert all(r.start_ms <= t < r.end_ms for r, t in times)
+
+
+def test_long_ayah_wraps_inside_frame():
+    from qvp.overlay.render import render_ayah_layer
+
+    # As long as the longest ayah (2:282: 128 words, ~1,300-char translation)
+    span = _span(2, 282, 0, 60000, text=" ".join(["كلمة"] * 128))
+    opts = RenderOptions()
+    layer = render_ayah_layer(span, opts, "a long translation " * 70)
+    left, top, right, bottom = layer.getchannel("A").getbbox()
+    assert left > 0 and top > 0
+    assert right < opts.width and bottom < opts.height
+
+
+@pytest.mark.parametrize("ext", ["wav", "m4a"])
+def test_cut_audio_montage_exports(tmp_path, ext):
+    import shutil
+
+    pydub = pytest.importorskip("pydub")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    from qvp.overlay.montage import cut_audio_montage
+
+    src = tmp_path / "src.wav"
+    pydub.AudioSegment.silent(duration=5000, frame_rate=16000).export(
+        str(src), format="wav"
+    )
+    runs = merge_spans_into_runs([_span(1, 2, 500, 1500), _span(2, 1, 3000, 4200)])
+    out = tmp_path / f"montage.{ext}"
+    cut_audio_montage(str(src), runs, str(out))
+    got = pydub.AudioSegment.from_file(str(out))
+    assert abs(len(got) - 2200) < 60  # 1000 ms + 1200 ms of the source
