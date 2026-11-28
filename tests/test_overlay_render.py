@@ -163,3 +163,35 @@ def test_cut_audio_montage_exports(tmp_path, ext):
     cut_audio_montage(str(src), runs, str(out))
     got = pydub.AudioSegment.from_file(str(out))
     assert abs(len(got) - 2200) < 60  # 1000 ms + 1200 ms of the source
+
+
+def test_montage_audio_is_loudness_normalized(tmp_path):
+    """A very quiet recording comes out near the target loudness, same length."""
+    import shutil
+
+    np = pytest.importorskip("numpy")
+    pydub = pytest.importorskip("pydub")
+    pyln = pytest.importorskip("pyloudnorm")
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    from qvp.overlay.montage import cut_audio_montage
+
+    sr = 44100
+    t = np.arange(sr * 12) / sr
+    voice = 0.002 * np.sin(2 * np.pi * 220 * t) * (1 + np.sin(2 * np.pi * 3 * t))
+    pcm = (voice * 32767).astype(np.int16)
+    src = tmp_path / "quiet.wav"
+    pydub.AudioSegment(pcm.tobytes(), sample_width=2, frame_rate=sr, channels=1).export(
+        str(src), format="wav"
+    )
+    runs = merge_spans_into_runs([_span(1, 1, 500, 5500), _span(1, 2, 7000, 11500)])
+    out = tmp_path / "montage.wav"
+    cut_audio_montage(str(src), runs, str(out), target_lufs=-16.0)
+
+    got = pydub.AudioSegment.from_file(str(out))
+    assert got.frame_rate == sr  # loudnorm's 192 kHz must not leak out
+    assert abs(len(got) - 9500) <= 5  # still lines up with the frames
+    samples = np.array(got.get_array_of_samples(), dtype=np.float64) / 32768
+    loud = pyln.Meter(sr).integrated_loudness(samples)
+    assert abs(loud - -16.0) < 1.5
+    assert np.abs(samples).max() < 0.95  # true-peak ceiling, no clipping

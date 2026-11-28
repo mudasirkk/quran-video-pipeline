@@ -18,6 +18,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from qvp.overlay.montage import TARGET_LUFS
 from qvp.overlay.pipeline import run_overlay
 from qvp.overlay.render import RenderOptions
 
@@ -115,6 +116,7 @@ def run_batch(
     fmt: str = "mov",
     do_encode: bool = True,
     config: dict | None = None,
+    target_lufs: float | None = TARGET_LUFS,
     on_item_start: Callable[[BatchItem, int, int], None] | None = None,
     on_item_done: Callable[[BatchItem, int, int], None] | None = None,
 ) -> list[BatchItem]:
@@ -123,7 +125,8 @@ def run_batch(
     Args:
         audio_paths: input recordings (already expanded — see ``expand_inputs``).
         out_dir: batch root; each recording lands in ``out_dir/<slug>/``.
-        fps / opts / do_encode / config: forwarded to ``run_overlay``.
+        fps / opts / do_encode / config / target_lufs: forwarded to
+            ``run_overlay``.
         fmt: ``"mov"`` (ProRes 4444) or ``"webm"`` (VP9) — sets the overlay ext.
         on_item_start / on_item_done: callbacks ``(item, index, total)`` invoked
             as each recording begins and finalizes (the basis for streaming
@@ -148,6 +151,7 @@ def run_batch(
                 opts=opts,
                 do_encode=do_encode,
                 config=config,
+                target_lufs=target_lufs,
             )
             item.status = "done"
         except Exception as exc:  # one bad recording must not abort the batch

@@ -20,6 +20,7 @@ import os
 from qvp.overlay.aligner import align_stream
 from qvp.overlay.corpus import load_corpus
 from qvp.overlay.montage import (
+    TARGET_LUFS,
     assign_rakats,
     cut_audio_montage,
     flag_quotations,
@@ -163,6 +164,7 @@ def run_render(
     fps: int = 30,
     opts: RenderOptions | None = None,
     audio_path: str | None = None,
+    target_lufs: float | None = TARGET_LUFS,
 ) -> dict:
     """Render + encode the alpha overlay from the detected/reviewed runs.
 
@@ -183,7 +185,7 @@ def run_render(
         # encoder compresses it to AAC inside the overlay file.
         rec_audio = os.path.join(out_dir, "recitation_audio.wav")
         try:
-            cut_audio_montage(source, runs, rec_audio)
+            cut_audio_montage(source, runs, rec_audio, target_lufs=target_lufs)
         except Exception as exc:
             print(
                 f"  WARNING: could not cut the recitation audio ({exc}); "
@@ -216,6 +218,7 @@ def run_overlay(
     word_stream: list[dict] | None = None,
     do_encode: bool = True,
     config: dict | None = None,
+    target_lufs: float | None = TARGET_LUFS,
 ) -> dict:
     """Run detect then render in one pass (the local one-command flow).
 
@@ -228,6 +231,7 @@ def run_overlay(
         word_stream: skip transcription by supplying words directly (tests).
         do_encode: when False, stop after detection (no ffmpeg).
         config: optional pipeline config passed to the transcriber.
+        target_lufs: montage audio loudness (LUFS); ``None`` keeps the source level.
 
     Returns:
         A summary dict with checkpoint paths, counts, and the overlay path.
@@ -241,6 +245,13 @@ def run_overlay(
     if not do_encode or summary["n_runs"] == 0:
         return summary
 
-    rendered = run_render(out_dir, out_path, fps=fps, opts=opts, audio_path=audio_path)
+    rendered = run_render(
+        out_dir,
+        out_path,
+        fps=fps,
+        opts=opts,
+        audio_path=audio_path,
+        target_lufs=target_lufs,
+    )
     summary["overlay"] = rendered["overlay"]
     return summary
