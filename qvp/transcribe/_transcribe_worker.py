@@ -52,9 +52,13 @@ def _transcribe(model, audio_path: str, whisper_cfg: dict, language: str):
     from faster_whisper import BatchedInferencePipeline
     from faster_whisper.audio import decode_audio
 
-    from qvp.transcribe.chunking import plan_chunks
+    from qvp.transcribe.chunking import level_for_asr, plan_chunks
 
     audio = decode_audio(audio_path, sampling_rate=16000)
+    if whisper_cfg.get("normalize_level", True):
+        audio, gain_db = level_for_asr(audio)
+        if gain_db:
+            print(f"  Level: +{gain_db:.1f} dB for transcription (quiet recording)")
     clips = plan_chunks(audio)
     speech_min = sum(c["end"] - c["start"] for c in clips) / 60
     total_min = len(audio) / 16000 / 60

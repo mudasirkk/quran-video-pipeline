@@ -68,8 +68,9 @@ Decisions: Stripe billing · serverless GPU (recommended) · FastAPI + React (re
 - [x] Flag du'a quotations / one-word collisions as `drop` (review can restore)
 - [x] Uthmani text with diacritics, wrapped + auto-shrunk ayahs, wrapped translation
 - [x] Translations were never passed to the encoder — wired
-- [ ] Recordings are often very quiet; consider loudness-normalizing the montage
-      audio by default when `--audio-edit` isn't used
+- [x] Montage audio loudness-normalized to -16 LUFS by default (two-pass ffmpeg
+      loudnorm; `--loudness`, `--no-normalize`)
+- [x] Quiet recordings amplified to speech level before Whisper (`level_for_asr`)
 
 ## Audio cleanup / editor for the overlay pipeline (replaces Audacity)
 Branch `claude/overlay-audio-editor`. Approved: interactive browser editor only

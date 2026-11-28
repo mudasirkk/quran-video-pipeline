@@ -25,6 +25,7 @@ import os
 import sys
 
 from qvp.overlay.batch import BatchItem, expand_inputs, run_batch
+from qvp.overlay.montage import TARGET_LUFS
 from qvp.overlay.pipeline import run_detect, run_overlay, run_render
 from qvp.overlay.render import RenderOptions
 
@@ -104,17 +105,30 @@ def main(argv: list[str] | None = None) -> int:
         "(denoise / EQ / loudness / reverb), replacing the Audacity step",
     )
     p.add_argument("--audio-edit-port", type=int, default=5056)
+    p.add_argument(
+        "--loudness",
+        type=float,
+        default=TARGET_LUFS,
+        metavar="LUFS",
+        help=f"normalize the overlay audio to this loudness (default {TARGET_LUFS:g})",
+    )
+    p.add_argument(
+        "--no-normalize",
+        action="store_true",
+        help="keep the recording's original audio level",
+    )
     args = p.parse_args(argv)
 
     if not args.audio and not args.word_stream:
         p.error("provide an audio file (or --word-stream for re-runs)")
 
     opts = RenderOptions(show_translation=not args.no_translation)
+    lufs = None if args.no_normalize else args.loudness
 
     # Batch mode: several recordings (or a folder) → one overlay each.
     audios = expand_inputs(args.audio)
     if not args.word_stream and len(audios) > 1:
-        return _run_batch_cli(args, audios, opts)
+        return _run_batch_cli(args, audios, opts, lufs)
 
     out = args.out
     if args.webm and out.endswith(".mov"):
@@ -150,7 +164,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         serve_until_finish(args.out_dir, port=args.review_port)
         rendered = run_render(
-            args.out_dir, out, fps=args.fps, opts=opts, audio_path=audio_path
+            args.out_dir,
+            out,
+            fps=args.fps,
+            opts=opts,
+            audio_path=audio_path,
+            target_lufs=lufs,
         )
         summary["overlay"] = rendered["overlay"]
     else:
@@ -162,6 +181,7 @@ def main(argv: list[str] | None = None) -> int:
             opts=opts,
             word_stream=word_stream,
             do_encode=not args.no_encode,
+            target_lufs=lufs,
         )
         summary.setdefault("overlay", None)
 
@@ -175,7 +195,9 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _run_batch_cli(args, audios: list[str], opts: RenderOptions) -> int:
+def _run_batch_cli(
+    args, audios: list[str], opts: RenderOptions, lufs: float | None
+) -> int:
     """Process several recordings sequentially, streaming each result."""
     fmt = "webm" if args.webm else "mov"
     print(f"  Batch: {len(audios)} recordings -> {args.out_dir}/\n")
@@ -197,6 +219,7 @@ def _run_batch_cli(args, audios: list[str], opts: RenderOptions) -> int:
         opts=opts,
         fmt=fmt,
         do_encode=not args.no_encode,
+        target_lufs=lufs,
         on_item_start=on_start,
         on_item_done=on_done,
     )

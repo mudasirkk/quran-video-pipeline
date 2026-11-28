@@ -24,6 +24,7 @@ pip install -r requirements.txt
 python -m qvp.overlay.cli prayer.m4a -o overlay.mov     # ProRes 4444 alpha
 python -m qvp.overlay.cli prayer.m4a --webm             # VP9 alpha
 python -m qvp.overlay.cli prayer.m4a --no-translation
+python -m qvp.overlay.cli prayer.m4a --loudness -14     # montage audio LUFS (default -16; --no-normalize keeps source level)
 python -m qvp.overlay.cli prayer.m4a --audio-edit       # clean up audio in browser first (replaces Audacity)
 python -m qvp.overlay.cli --word-stream output/word_stream.json --no-encode  # re-run detection only
 

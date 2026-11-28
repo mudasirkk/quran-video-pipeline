@@ -17,6 +17,13 @@ DEFAULT_MAX_GAP_MS = 400
 # Fade applied at each audio splice so cuts don't click (length unchanged).
 CUT_FADE_MS = 10
 
+# Montage loudness (EBU R128 integrated).  Phone / room recordings of salah
+# are often very quiet (the Region-2 test recording averages around
+# -64 dBFS); -16 LUFS is the usual target for online video.  ``None`` keeps
+# the source level.
+TARGET_LUFS = -16.0
+TRUE_PEAK_DB = -1.5
+
 
 def merge_spans_into_runs(
     spans: list[AyahSpan], max_gap_ms: int = DEFAULT_MAX_GAP_MS
@@ -160,11 +167,19 @@ def _rakat_passages(spans: list[AyahSpan]):
         yield rakat
 
 
-def cut_audio_montage(input_audio: str, runs: list[RecitationRun], out_path: str):
+def cut_audio_montage(
+    input_audio: str,
+    runs: list[RecitationRun],
+    out_path: str,
+    target_lufs: float | None = TARGET_LUFS,
+):
     """Concatenate the audio of all runs into one montage track.
 
     Uses pydub (ffmpeg under the hood).  The result lines up 1:1 with the
     frames produced by :func:`qvp.overlay.encode.iter_montage_frames`.
+    With ``target_lufs`` set, the montage is then loudness-normalized (see
+    :func:`normalize_loudness`); the measurement covers recitation only, so
+    the removed silences and sujood don't skew the gain.
 
     Returns ``out_path``.
     """
@@ -183,4 +198,83 @@ def cut_audio_montage(input_audio: str, runs: list[RecitationRun], out_path: str
     fmt = {"m4a": "ipod"}.get(ext, ext)
     codec = "aac" if ext in ("m4a", "mp4", "aac") else None
     montage.export(out_path, format=fmt, codec=codec)
+    if target_lufs is not None and len(montage) >= 1000:
+        try:
+            normalize_loudness(out_path, target_lufs, sample_rate=montage.frame_rate)
+        except Exception as exc:  # never lose the audio over loudness
+            print(f"  WARNING: loudness normalization skipped ({exc}).")
     return out_path
+
+
+def loudnorm_filter(target_lufs: float, measured: dict | None = None) -> str:
+    """ffmpeg ``loudnorm`` filter string.
+
+    Without *measured* it is the analysis pass; with the first pass's JSON it
+    is the linear second pass (one constant gain, so the recitation's own
+    dynamics are kept; ffmpeg only falls back to its dynamic mode when the
+    gain would push peaks past ``TRUE_PEAK_DB``).
+    """
+    f = f"loudnorm=I={target_lufs:g}:TP={TRUE_PEAK_DB:g}:LRA=20"
+    if measured:
+        f += (
+            f":measured_I={measured['input_i']}"
+            f":measured_TP={measured['input_tp']}"
+            f":measured_LRA={measured['input_lra']}"
+            f":measured_thresh={measured['input_thresh']}"
+            f":offset={measured['target_offset']}:linear=true"
+        )
+    return f
+
+
+def _loudnorm_stats(stderr: str) -> dict:
+    """The JSON block ffmpeg's loudnorm prints at the end of a pass."""
+    import json
+
+    start = stderr.rfind("{")
+    end = stderr.rfind("}")
+    if start < 0 or end < start:
+        raise RuntimeError("ffmpeg loudnorm printed no measurements")
+    return json.loads(stderr[start : end + 1])
+
+
+def normalize_loudness(
+    path: str,
+    target_lufs: float = TARGET_LUFS,
+    *,
+    sample_rate: int | None = None,
+    ffmpeg: str = "ffmpeg",
+) -> str:
+    """Two-pass EBU R128 loudness normalization of *path*, in place.
+
+    Streams through ffmpeg (a 48-minute montage never sits in RAM as
+    floats).  Sample rate is preserved -- ``loudnorm`` resamples to 192 kHz
+    internally -- so the track keeps lining up with the frames.
+    """
+    import os
+    import subprocess
+
+    base = [ffmpeg, "-hide_banner", "-nostats", "-y", "-i", path]
+    probe = subprocess.run(
+        [*base, "-af", loudnorm_filter(target_lufs) + ":print_format=json"]
+        + ["-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if probe.returncode != 0:
+        raise RuntimeError(f"ffmpeg loudnorm analysis failed ({probe.returncode})")
+    stats = _loudnorm_stats(probe.stderr)
+    if stats.get("input_i") in (None, "-inf") or float(stats["input_i"]) < -70:
+        return path  # silent: nothing to normalize
+
+    root, ext = os.path.splitext(path)
+    tmp = f"{root}.loudnorm{ext}"
+    cmd = [*base, "-af", loudnorm_filter(target_lufs, stats)]
+    if sample_rate:
+        cmd += ["-ar", str(sample_rate)]
+    if ext.lower() in (".m4a", ".mp4", ".aac"):
+        cmd += ["-c:a", "aac", "-b:a", "192k"]
+    subprocess.run(cmd + [tmp], check=True, capture_output=True)
+    os.replace(tmp, path)
+    return path
