@@ -44,6 +44,32 @@ def quiet_threshold(db: np.ndarray) -> float:
     return speech_level - 20.0
 
 
+ASR_SPEECH_DB = -20.0  # speech level (dBFS) to bring the audio to for Whisper
+ASR_MAX_GAIN_DB = 40.0
+
+
+def level_for_asr(audio: np.ndarray, sr: int = SAMPLE_RATE) -> tuple[np.ndarray, float]:
+    """Amplify quiet recordings to a normal speech level before Whisper.
+
+    Whisper's log-mel features depend on absolute level: a phone recording
+    of salah at around -60 dBFS sits near the feature floor and the model
+    drops words (on the Region-2 test recording it missed whole ayahs that
+    it found once the audio was cleaned and normalized).  Only ever
+    amplifies; returns ``(audio, gain_db)``.
+    """
+    db = frame_db(audio, sr)
+    audible = db[db > -90]
+    if audible.size == 0:
+        return audio, 0.0
+    speech = float(np.percentile(audible, 90))
+    gain_db = min(ASR_MAX_GAIN_DB, ASR_SPEECH_DB - speech)
+    if gain_db <= 1.0:
+        return audio, 0.0
+    out = audio.astype(np.float32) * np.float32(10 ** (gain_db / 20))
+    np.clip(out, -1.0, 1.0, out=out)
+    return out, gain_db
+
+
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
     padded = np.concatenate([[False], mask, [False]]).astype(np.int8)
     d = np.diff(padded)

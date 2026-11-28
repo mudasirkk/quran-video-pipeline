@@ -96,7 +96,85 @@ def align_stream(
     spans: list[AyahSpan] = []
     for segment in _split_on_gaps(toks, gap_split_s):
         spans.extend(_align_segment(segment, corpus))
+    _recover_disjoined_letters(spans, toks, corpus)
     return spans
+
+
+# ---- Disjoined-letter openings (الم, طسم, حم ...) ----------------------
+
+# Letters of the huruf muqatta'at (normalized forms).
+_DISJOINED_LETTERS = set("المصركهيعطسحقن")
+# The opening letters are drawn out ("Alif-Laam-Meem"); allow this much
+# silence between them and the next ayah.
+DISJOINED_MAX_GAP_MS = 4000
+
+
+def _is_disjoined_ayah(text: str) -> bool:
+    words = normalize_arabic(text).split()
+    return (
+        len(words) == 1
+        and 2 <= len(words[0]) <= 5
+        and set(words[0]) <= _DISJOINED_LETTERS
+    )
+
+
+def _edit_distance(a: str, b: str) -> int:
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _recover_disjoined_letters(
+    spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus
+) -> None:
+    """Add a missed one-word opening ayah such as 2:1 "الم" (in place).
+
+    These ayahs are a single run of drawn-out letter names, which Whisper
+    often hears as a neighbouring combination ("المر" for "الم").  Exact
+    alignment cannot place a one-word ayah on a wrong word, so it is lost
+    even though the next ayah is found.  When ``s:a+1`` is found, ``s:a`` is
+    a disjoined-letters ayah that is not already there, and the transcript
+    token right before it is within one edit of it, that token is taken as
+    ``s:a`` -- at reduced confidence so the review screen flags it.
+    """
+    added: list[AyahSpan] = []
+    for i, sp in enumerate(spans):
+        key = (sp.surah, sp.ayah - 1)
+        text = corpus.verse_text.get(key, "")
+        if sp.ayah < 2 or not _is_disjoined_ayah(text):
+            continue
+        prev = spans[i - 1] if i else None
+        if prev is not None and (prev.surah, prev.ayah) == key:
+            continue  # already found right before
+        before = [t for t in toks if t.end_ms <= sp.start_ms]
+        if not before:
+            continue
+        tok = before[-1]
+        if sp.start_ms - tok.end_ms > DISJOINED_MAX_GAP_MS:
+            continue
+        if _edit_distance(tok.norm, normalize_arabic(text)) > 1:
+            continue
+        if any(o.start_ms < tok.end_ms and tok.start_ms < o.end_ms for o in spans):
+            continue  # the token already belongs to another ayah
+        added.append(
+            AyahSpan(
+                surah=key[0],
+                ayah=key[1],
+                start_ms=tok.start_ms,
+                end_ms=sp.start_ms,
+                confidence=0.5,
+                word_count=1,
+                matched_words=0,
+                text=text,
+            )
+        )
+    if added:
+        spans.extend(added)
+        spans.sort(key=lambda x: x.start_ms)
 
 
 # ---- Tokenization & segmentation --------------------------------------

@@ -48,3 +48,19 @@ def test_chunks_respect_max_length():
     # an unbroken 70 s stretch is force-split below Whisper's 30 s window
     long_clips = plan_chunks(_tone(70))
     assert all(c["end"] - c["start"] <= HARD_MAX_CHUNK_S + 1 for c in long_clips)
+
+
+def test_level_for_asr_lifts_quiet_audio_only():
+    from qvp.transcribe.chunking import ASR_SPEECH_DB, frame_db, level_for_asr
+
+    sr = 16000
+    t = np.arange(sr * 4) / sr
+    tone = np.sin(2 * np.pi * 300 * t).astype(np.float32)
+    quiet = tone * 10 ** (-55 / 20)  # RMS about -58 dBFS
+    out, gain = level_for_asr(quiet, sr)
+    assert 35 < gain < 40
+    level = float(np.percentile(frame_db(out, sr), 90))
+    assert abs(level - ASR_SPEECH_DB) < 1.0
+    loud = tone * 0.5
+    same, gain = level_for_asr(loud, sr)
+    assert gain == 0.0 and same is loud  # never attenuates

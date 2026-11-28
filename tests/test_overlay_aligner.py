@@ -132,3 +132,23 @@ def _build_multi(corpus, refs, start=0.0):
         s, t = _stream_from_text(_verse(corpus, surah, ayah), start_s=t)
         stream += s
     return stream, t
+
+
+def test_recovers_misheard_disjoined_letters():
+    """Whisper hears "المر" for 2:1 "الم"; the opening ayah is still placed."""
+    corpus = load_corpus()
+    text = " ".join(_verse(corpus, 2, a) for a in (2, 3, 4))
+    stream, _ = _stream_from_text("المر", start_s=0.0, word_dur=1.4)
+    stream += _stream_from_text(text, start_s=1.5)[0]
+    refs = [(s.surah, s.ayah) for s in align_stream(stream, corpus)]
+    assert refs[:2] == [(2, 1), (2, 2)]
+
+
+def test_no_disjoined_recovery_without_letters():
+    """An ordinary word before 2:2 is not turned into 2:1."""
+    corpus = load_corpus()
+    text = " ".join(_verse(corpus, 2, a) for a in (2, 3, 4))
+    stream, _ = _stream_from_text("قال", start_s=0.0)
+    stream += _stream_from_text(text, start_s=0.5)[0]
+    refs = [(s.surah, s.ayah) for s in align_stream(stream, corpus)]
+    assert (2, 1) not in refs
