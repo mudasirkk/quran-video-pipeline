@@ -4,8 +4,9 @@
 - [x] Style model + presets, translations (any edition), font catalog,
       HarfBuzz/FreeType text engine, styled renderer, backgrounds + ffmpeg
       composite, stock search, browser style editor, CLI/batch wiring, tests
-- [ ] Stock search verified only against mocked APIs (no Pexels/Pixabay key
-      on the dev machine) — try it once with a real key
+- [x] Stock search verified live with a Pixabay key (image + video search,
+      download, credits); searches cached 24 h per Pixabay's terms
+- [ ] Pexels untested live (Pexels paused new API keys)
 
 ## CI — GitHub Actions  ✅ done
 - [x] `.github/workflows/ci.yml`: ruff lint + format check, pytest on py3.11/3.12

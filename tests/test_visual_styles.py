@@ -226,9 +226,10 @@ class _Session:
         return _Resp(content=b"filedata")
 
 
-def test_stock_search_and_download(tmp_path):
+def test_stock_search_and_download(tmp_path, monkeypatch):
     from qvp.overlay import stock
 
+    monkeypatch.setenv("QVP_BACKGROUNDS_DIR", str(tmp_path / "bg"))
     keys = {"pexels": "k1", "pixabay": "k2"}
     s = _Session()
     items = stock.search("mosque", "image", keys=keys, session=s)
@@ -243,6 +244,33 @@ def test_stock_search_and_download(tmp_path):
     assert "Ann" in stock.credits_for(path)
     with pytest.raises(RuntimeError):
         stock.search("x", keys={"pexels": ""}, session=s)
+
+
+def test_stock_search_is_cached_for_a_day(tmp_path, monkeypatch):
+    import os
+    import time
+
+    from qvp.overlay import stock
+
+    monkeypatch.setenv("QVP_BACKGROUNDS_DIR", str(tmp_path))
+    keys = {"pixabay": "secret-key"}
+    s = _Session()
+    first = stock.search("Night  Sky", "image", keys=keys, session=s)
+    again = stock.search("night sky", "image", keys=keys, session=s)
+    assert again == first and len(s.calls) == 1  # served from the cache
+    files = os.listdir(os.path.join(stock.stock_dir(), "search-cache"))
+    assert len(files) == 1
+    with open(os.path.join(stock.stock_dir(), "search-cache", files[0])) as f:
+        assert "secret-key" not in f.read()
+    stock.search("night sky", "video", keys=keys, session=s)  # different kind
+    assert len(s.calls) == 2
+    stock.search("night sky", "image", keys=keys, session=s, cache=False)
+    assert len(s.calls) == 3
+    old = time.time() - stock.CACHE_TTL - 60
+    for name in files:
+        os.utime(os.path.join(stock.stock_dir(), "search-cache", name), (old, old))
+    stock.search("night sky", "image", keys=keys, session=s)  # expired
+    assert len(s.calls) == 4
 
 
 # ---- translations ------------------------------------------------------
