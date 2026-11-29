@@ -331,9 +331,13 @@ def editor(tmp_path, monkeypatch):
 
 def test_style_editor_preview_presets_finish(editor, font):
     client, result, event = editor
-    assert b"Style the video" in client.get("/").data
+    assert b"Style editor" in client.get("/").data
+    for asset in ("editor.js", "editor.css", "tour.js"):
+        assert client.get(f"/static/{asset}").status_code == 200
     opts = client.get("/api/options").get_json()
     assert "9:16" in opts["aspects"] and opts["samples"][0]["ref"] == "1:1"
+    assert "medallion" in opts["markers"] and opts["finish_label"] == "Save style"
+    assert opts["samples"][0]["longest"] is True
     r = client.post("/api/preview", json={"style": {"aspect": "1:1"}, "ref": "1:1"})
     assert r.status_code == 200 and r.mimetype == "image/jpeg"
     from PIL import Image
@@ -343,17 +347,75 @@ def test_style_editor_preview_presets_finish(editor, font):
     assert bad.status_code == 400 and "aspect" in bad.get_json()["error"]
     saved = client.post(
         "/api/styles", json={"name": "Mine", "style": {"aspect": "4:5"}}
-    )
-    assert "Mine" in saved.get_json()
+    ).get_json()
+    assert "Mine" in saved["styles"] and "Mine" not in saved["builtin"]
+    assert "Night sky" in saved["builtin"]
     assert (
         client.post("/api/styles", json={"name": "Night sky", "style": {}}).status_code
         == 400
     )
-    assert "Mine" not in client.delete("/api/styles/Mine").get_json()
+    assert client.delete("/api/styles/Night%20sky").status_code == 400
+    assert "Mine" not in client.delete("/api/styles/Mine").get_json()["styles"]
     assert client.post("/api/finish", json={"style": {"position": "top"}}).get_json()[
         "ok"
     ]
     assert event.is_set() and result["style"].position == "top"
+
+
+def test_style_editor_layers_layout_and_checks(editor, font):
+    client, _, _ = editor
+    style = {"surah_header": True, "translations": ["en.sahih"]}
+    r = client.post("/api/render", json={"style": style, "ref": "1:1", "scale": 0.5})
+    data = r.get_json()
+    assert r.status_code == 200 and (data["width"], data["height"]) == (1920, 1080)
+    keys = [e["key"] for e in data["elements"]]
+    assert keys == ["header", "number", "arabic", "tr:en.sahih"]
+    for e in data["elements"]:
+        assert e["src"].startswith("data:image/png;base64,") and e["box"] is None
+    # Switching to the custom layout: stacked, non-overlapping boxes in order
+    els = client.post("/api/layout/custom", json={"style": style}).get_json()[
+        "elements"
+    ]
+    assert list(els) == keys
+    tops = [els[k]["y"] for k in keys]
+    assert tops == sorted(tops)
+    for a, b in zip(keys, keys[1:], strict=False):
+        assert els[a]["y"] + els[a]["h"] <= els[b]["y"] + 1e-6
+    assert els["arabic"]["valign"] == "bottom" and els["tr:en.sahih"]["valign"] == "top"
+    assert els["header"]["w"] < 0.86  # compact label box
+    custom = {**style, "layout_mode": "custom", "elements": els}
+    r = client.post("/api/render", json={"style": custom, "ref": "1:1"}).get_json()
+    assert all(e["box"] for e in r["elements"])
+    assert (
+        client.post("/api/check", json={"style": custom}).get_json()["warnings"] == []
+    )
+    # A box far too small for its text is reported
+    tiny = {
+        **custom,
+        "elements": {**els, "arabic": {**els["arabic"], "h": 0.03, "w": 0.05}},
+    }
+    warn = client.post("/api/check", json={"style": tiny}).get_json()["warnings"]
+    assert warn and warn[0]["key"] == "arabic" and warn[0]["ref"] == "1:1"
+    one = client.post(
+        "/api/layout/default-element", json={"style": custom, "key": "arabic"}
+    ).get_json()
+    assert 0 < one["h"] <= 1
+    # Transparent background: nothing to fetch; media is sandboxed
+    assert client.post("/api/background", json={"style": style}).status_code == 204
+    assert client.get("/api/media?path=C:/Windows/win.ini").status_code == 404
+    thumb = client.get("/api/thumb/template/Transparent%20overlay")
+    assert thumb.status_code == 200 and thumb.mimetype == "image/jpeg"
+    assert client.get("/api/thumb/template/Nope").status_code == 404
+
+
+def test_style_editor_rejects_bad_background_upload(editor):
+    client, _, _ = editor
+    r = client.post(
+        "/api/backgrounds/upload",
+        data={"file": (io.BytesIO(b"hello"), "notes.txt")},
+        content_type="multipart/form-data",
+    )
+    assert r.status_code == 400 and ".txt" in r.get_json()["error"]
 
 
 def test_style_editor_font_upload(editor, font):
@@ -373,13 +435,115 @@ def test_style_editor_font_upload(editor, font):
     assert bad.status_code == 400
 
 
+def _ink_rows(placed):
+    """(ink_top, ink_bottom) of every line, top to bottom, in canvas px."""
+    rows = []
+    for p in placed:
+        for line, _, base in p.line_xs():
+            rows.append((base + line.ink_top, base + line.ink_bottom))
+    return rows
+
+
 def test_header_never_touches_the_arabic(font):
     """Stacked marks on the first line must not reach into the surah header."""
-    from qvp.overlay.render import _layout_block
+    from qvp.overlay.render import _place_elements
 
     opts = RenderOptions(surah_header=True, show_ayah_number=True)
-    block = _layout_block(_span(2, 80, " ".join(["قُلْ"] * 20)), (), opts, 1.0)
-    for i in range(1, len(block.lines)):
-        prev, cur = block.lines[i - 1], block.lines[i]
-        between = (prev.height - prev.baseline) + block.spacing[i] + cur.baseline
-        assert between >= prev.ink_bottom - cur.ink_top
+    placed = _place_elements(_span(2, 80, " ".join(["قُلْ"] * 20)), opts, ())
+    assert [p.key for p in placed] == ["header", "number", "arabic"]
+    rows = _ink_rows(placed)
+    for (_, prev_bottom), (cur_top, _) in zip(rows, rows[1:], strict=False):
+        assert cur_top >= prev_bottom
+
+
+def test_long_ayah_keeps_translation_legible(font):
+    """2:282-length ayahs shrink, but the translation stays readable and
+    the translation size no longer decides the Arabic size."""
+    from qvp.overlay.render import _place_elements
+
+    long_span = _span(2, 282, " ".join(["وَٱللَّهُ"] * 128))
+    text = "word " * 260
+    opts = RenderOptions(translation_size=30)
+    placed = {p.key: p for p in _place_elements(long_span, opts, (text,))}
+    assert placed["translations"].size >= 22  # legible floor at 1080p
+    big = RenderOptions(translation_size=60)
+    placed_big = {p.key: p for p in _place_elements(long_span, big, (text,))}
+    assert placed_big["translations"].size > placed["translations"].size
+
+
+def test_tall_canvas_uses_its_height(font):
+    from qvp.overlay.render import _place_elements
+
+    span = _span(2, 102, " ".join(["كَلِمَةٌ"] * 70))
+    tall = _place_elements(span, RenderOptions(width=1080, height=1920), ("x " * 80,))
+    size = {p.key: p.size for p in tall}
+    assert size["arabic"] >= 50  # the old 4-line cap shrank it to ~34
+    top = min(p.rect[1] for p in tall)
+    bottom = max(p.rect[3] for p in tall)
+    assert bottom - top > 1920 * 0.45  # fills a good share of the canvas
+
+
+def test_custom_boxes_contain_their_text(font):
+    from qvp.overlay.render import ElementSpec, _place_elements, render_element_layers
+
+    els = (
+        ElementSpec("number", box=(0.05, 0.02, 0.3, 0.08), align="left"),
+        ElementSpec("arabic", box=(0.1, 0.12, 0.8, 0.45), valign="bottom"),
+        ElementSpec("translations", box=(0.1, 0.6, 0.8, 0.35), valign="top"),
+    )
+    opts = RenderOptions(width=1280, height=720, elements=els)
+    for span in (_span(), _span(2, 282, " ".join(["وَٱللَّهُ"] * 128))):
+        for p in _place_elements(span, opts, ("In the name of God " * 30,)):
+            bx, by, bw, bh = p.box
+            x0, y0, x1, y1 = p.rect
+            assert x0 >= bx - 1 and x1 <= bx + bw + 1, p.key
+            assert y0 >= by - 1 and (p.overflow or y1 <= by + bh + 1), p.key
+    number = _place_elements(_span(), opts, ())[0]
+    assert number.rect[0] <= 0.05 * 1280 + 1  # left-aligned in its box
+    layers, panel = render_element_layers(_span(), opts, ("God",))
+    assert [layer.key for layer in layers] == ["number", "arabic", "translations"]
+    assert panel is None and all(layer.image.mode == "RGBA" for layer in layers)
+    # compositing the layers reproduces the full frame
+    full = render_ayah_layer(_span(), opts, ("God",))
+    from PIL import Image
+
+    rebuilt = Image.new("RGBA", full.size, (0, 0, 0, 0))
+    for layer in layers:
+        rebuilt.alpha_composite(layer.image, dest=(layer.x, layer.y))
+    assert np.array_equal(np.asarray(rebuilt), np.asarray(full))
+
+
+def test_separate_translation_boxes_follow_edition_order(font):
+    from qvp.overlay.render import ElementSpec, _place_elements
+
+    els = (
+        ElementSpec("arabic"),
+        ElementSpec("tr:en.sahih"),
+        ElementSpec("tr:ur.jalandhry"),
+    )
+    placed = _place_elements(
+        _span(), RenderOptions(elements=els), ("In the name of God", "اللہ کے نام سے")
+    )
+    assert [p.key for p in placed] == ["arabic", "tr:en.sahih", "tr:ur.jalandhry"]
+    missing = _place_elements(_span(), RenderOptions(elements=els), ("", "اللہ"))
+    assert [p.key for p in missing] == ["arabic", "tr:ur.jalandhry"]
+
+
+def test_ayah_markers(font):
+    from qvp.overlay.render import _ayah_marker, _medallion_marker
+    from qvp.overlay.textshape import ink_box, sized_font
+
+    br = _ayah_marker(102, font, 60)
+    f = sized_font(font, 60)
+    first, last = br.glyphs[0][0], br.glyphs[-1][0]
+    assert first == f.ft.get_char_index(0xFD3E)  # drawn like "(" on the left
+    assert last == f.ft.get_char_index(0xFD3F)
+    med = _medallion_marker(102, font, 60)
+    ring = max(med.glyphs, key=lambda g: f.glyph(g[0])[0].shape[1])
+    arr, gl, _ = f.glyph(ring[0])
+    r0, r1 = ring[1] + gl, ring[1] + gl + arr.shape[1]
+    for g, x, _ in med.glyphs:
+        if g != ring[0]:
+            a, left, _ = f.glyph(g)
+            assert r0 <= x + left + a.shape[1] / 2 <= r1  # digits inside the ring
+    assert ink_box(med)[0] >= 0

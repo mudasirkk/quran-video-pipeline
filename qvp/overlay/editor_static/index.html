@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Style editor</title>
+<link rel="stylesheet" href="/static/editor.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true">۝</span><b>Style editor</b></div>
+  <div class="tb-group">
+    <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+      <svg viewBox="0 0 24 24"><path d="M9 7H4V2M4 7a9 9 0 1 1-1 7"/></svg></button>
+    <button id="redo" class="icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+      <svg viewBox="0 0 24 24"><path d="M15 7h5V2M20 7a9 9 0 1 0 1 7"/></svg></button>
+  </div>
+  <div class="tb-group" id="ayahPick">
+    <label for="sample" class="tb-label">Preview</label>
+    <select id="sample" title="Which ayah to preview — check your longest one"></select>
+    <button id="warnBtn" class="warn" hidden aria-haspopup="true">
+      <span aria-hidden="true">⚠</span> <span id="warnCount"></span></button>
+    <div id="warnPop" class="popover" hidden role="dialog" aria-label="Layout warnings"></div>
+  </div>
+  <div class="tb-group">
+    <button id="play" title="Preview the fade in / out (Space)">
+      <svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" class="fill"/></svg><span>Play</span></button>
+    <button id="safeBtn" class="toggle" aria-pressed="false"
+      title="Shade where Reels / TikTok / Shorts put their buttons and captions">Safe zones</button>
+  </div>
+  <div class="spacer"></div>
+  <button id="help" class="icon" title="Guided tour (?)" aria-label="Open the guided tour">?</button>
+  <button id="finish" class="primary">Save style</button>
+</header>
+
+<div class="app">
+  <nav class="rail" role="tablist" aria-label="Settings">
+    <button role="tab" data-tab="templates" aria-selected="true">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+      <span>Templates</span></button>
+    <button role="tab" data-tab="background">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.6"/></svg>
+      <span>Background</span></button>
+    <button role="tab" data-tab="text">
+      <svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>
+      <span>Text</span></button>
+    <button role="tab" data-tab="effects">
+      <svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/></svg>
+      <span>Effects</span></button>
+    <button role="tab" data-tab="canvas">
+      <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 3v3M16 3v3M8 18v3M16 18v3"/></svg>
+      <span>Canvas</span></button>
+  </nav>
+
+  <aside class="panel" id="panel">
+    <!-- Templates -->
+    <section data-tab="templates">
+      <h2>Templates</h2>
+      <p class="hint">Click a look to apply it — you can always undo.</p>
+      <div class="tpl-grid" id="tplGrid"></div>
+      <h3>Save your look</h3>
+      <div class="row">
+        <input type="text" id="tplName" placeholder="Name it, e.g. Ramadan reels" maxlength="60">
+        <button id="tplSave">Save</button>
+      </div>
+    </section>
+
+    <!-- Background -->
+    <section data-tab="background" hidden>
+      <h2>Background</h2>
+      <div class="seg wrap" id="bgModes" role="radiogroup" aria-label="Background type">
+        <button data-mode="none" role="radio">Transparent</button>
+        <button data-mode="builtin" role="radio">Built-in</button>
+        <button data-mode="color" role="radio">Colour</button>
+        <button data-mode="gradient" role="radio">Gradient</button>
+        <button data-mode="upload" role="radio">Your file</button>
+        <button data-mode="stock" role="radio">Stock</button>
+      </div>
+      <p class="hint" data-mode-show="none">Exports a transparent <b>.mov</b> to drop over your own
+        footage in any editor. The checkerboard means see-through.</p>
+      <div data-mode-show="builtin">
+        <p class="hint">Generated, seamless loops. Exported as <b>.mp4</b>.</p>
+        <div class="thumbs" id="builtinGrid"></div>
+      </div>
+      <div data-mode-show="color">
+        <label class="field"><span>Colour</span><input type="color" id="bgC1" value="#0b1a2a"></label>
+      </div>
+      <div data-mode-show="gradient">
+        <label class="field"><span>Top</span><input type="color" id="bgG1" value="#0b1a2a"></label>
+        <label class="field"><span>Bottom</span><input type="color" id="bgG2" value="#3a2a10"></label>
+      </div>
+      <div data-mode-show="upload">
+        <label class="drop" id="dropZone" for="bgUpload" tabindex="0">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+          <span>Drop a picture or video here<br><u>or choose a file</u></span>
+        </label>
+        <input type="file" id="bgUpload" accept="image/*,video/*" hidden>
+        <p class="hint" id="bgFileName"></p>
+      </div>
+      <div data-mode-show="stock">
+        <div id="stockKeys" hidden>
+          <p class="hint">Search free photos &amp; videos — add a free API key
+            (<a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">Pixabay</a> or
+            <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">Pexels</a>). Kept in memory only.</p>
+          <label class="field"><span>Pixabay key</span><input type="password" id="kPixabay" autocomplete="off"></label>
+          <label class="field"><span>Pexels key</span><input type="password" id="kPexels" autocomplete="off"></label>
+          <button id="saveKeys">Use keys</button>
+        </div>
+        <div id="stockSearch">
+          <div class="row">
+            <input type="search" id="stockQ" placeholder="night sky, clouds, mosque…">
+            <button id="stockGo" class="primary-soft">Search</button>
+          </div>
+          <div class="seg small" id="stockKind" role="radiogroup" aria-label="Media type">
+            <button data-kind="video" role="radio" aria-checked="true">Videos</button>
+            <button data-kind="image" role="radio">Photos</button>
+          </div>
+          <p class="hint" id="stockMsg"></p>
+          <div class="stock" id="stockRes"></div>
+        </div>
+      </div>
+      <div id="bgAdjust">
+        <h3>Adjust</h3>
+        <label class="field"><span>Darken</span><input type="range" id="bgDim" min="0" max="0.9" step="0.05"><output></output></label>
+        <label class="field"><span>Blur</span><input type="range" id="bgBlur" min="0" max="30" step="1"><output></output></label>
+        <label class="field switch" id="bgZoomRow"><span>Slow zoom</span><input type="checkbox" id="bgZoom"></label>
+      </div>
+      <p class="hint credit" id="bgCredit"></p>
+    </section>
+
+    <!-- Text -->
+    <section data-tab="text" hidden>
+      <h2>Text</h2>
+      <p class="hint">Tip: click text on the canvas to style just that piece.</p>
+      <h3>Arabic</h3>
+      <label class="field"><span>Font</span><select data-k="arabic_font" class="fontSel" data-script="arabic"></select></label>
+      <button class="link" data-upload-font="arabic_font">+ Upload a font (.ttf / .otf)</button>
+      <label class="field"><span>Size</span><input type="range" data-k="arabic_size" data-num min="34" max="140"><output></output></label>
+      <label class="field"><span>Colour</span><input type="color" data-k="arabic_color"></label>
+
+      <h3>Labels</h3>
+      <label class="field switch"><span>Surah name</span><input type="checkbox" data-k="surah_header"></label>
+      <div class="field-col">
+        <span>Ayah number</span>
+        <div class="seg" id="markerSeg" role="radiogroup" aria-label="Ayah number">
+          <button data-v="label" role="radio" title="Small 2:255 label above the Arabic">2:255</button>
+          <button data-v="inline" role="radio" title="Ornate brackets after the last word" class="ar" dir="rtl">﴿٢٥٥﴾</button>
+          <button data-v="medallion" role="radio" title="End-of-ayah medallion after the last word" class="ar" dir="rtl">۝</button>
+          <button data-v="none" role="radio">Off</button>
+        </div>
+      </div>
+
+      <h3>Translations</h3>
+      <ul class="tr-list" id="trList"></ul>
+      <div class="row">
+        <input type="search" id="trSearch" placeholder="Add a translation — type a language…" list="trOptions" autocomplete="off">
+        <datalist id="trOptions"></datalist>
+        <button id="trAddBtn">Add</button>
+      </div>
+      <label class="field switch"><span>Transliteration</span><input type="checkbox" data-k="transliteration"></label>
+      <label class="field switch" title="Off: each translation is its own box you can drag. On: they move together."><span>Keep translations together</span><input type="checkbox" data-k="group_translations"></label>
+      <label class="field"><span>Font</span><select data-k="translation_font" class="fontSel" data-script="latin"></select></label>
+      <button class="link" data-upload-font="translation_font">+ Upload a font (.ttf / .otf)</button>
+      <label class="field"><span>Size</span><input type="range" data-k="translation_size" data-num min="16" max="72"><output></output></label>
+      <label class="field"><span>Colour</span><input type="color" data-k="translation_color"></label>
+      <input type="file" id="fontUpload" accept=".ttf,.otf" hidden>
+    </section>
+
+    <!-- Effects -->
+    <section data-tab="effects" hidden>
+      <h2>Effects</h2>
+      <label class="field switch"><span>Drop shadow</span><input type="checkbox" data-k="shadow"></label>
+      <label class="field"><span>Outline</span><input type="range" data-k="outline_width" data-num min="0" max="10"><output data-zero="Off"></output></label>
+      <label class="field" data-when="outline_width"><span>Outline colour</span><input type="color" data-k="outline_color"></label>
+      <label class="field"><span>Glow</span><input type="range" data-k="glow" data-num min="0" max="40"><output data-zero="Off"></output></label>
+      <label class="field" data-when="glow"><span>Glow colour</span><input type="color" data-k="glow_color"></label>
+      <h3>Text background</h3>
+      <label class="field switch"><span>Box behind text</span><input type="checkbox" data-k="panel"></label>
+      <label class="field" data-when="panel"><span>Colour</span><input type="color" data-k="panel_color"></label>
+      <label class="field" data-when="panel"><span>Opacity</span><input type="range" data-k="panel_opacity" data-num min="0" max="1" step="0.05"><output data-pct></output></label>
+      <label class="field" data-when="panel"><span>Corners</span><input type="range" data-k="panel_radius" data-num min="0" max="60"><output></output></label>
+      <h3>Animation</h3>
+      <label class="field"><span>Fade in / out</span><input type="range" data-k="fade_ms" data-num min="0" max="1500" step="50"><output data-ms></output></label>
+      <button class="primary-soft" id="playFx">▶ Preview the fade</button>
+    </section>
+
+    <!-- Canvas -->
+    <section data-tab="canvas" hidden>
+      <h2>Canvas</h2>
+      <h3>Shape</h3>
+      <div class="aspects" id="aspectGrid">
+        <button data-v="16:9"><i style="aspect-ratio:16/9"></i><b>16:9</b><span>YouTube · landscape</span></button>
+        <button data-v="9:16"><i style="aspect-ratio:9/16"></i><b>9:16</b><span>Reels · TikTok · Shorts</span></button>
+        <button data-v="1:1"><i style="aspect-ratio:1/1"></i><b>1:1</b><span>Square post</span></button>
+        <button data-v="4:5"><i style="aspect-ratio:4/5"></i><b>4:5</b><span>Instagram portrait</span></button>
+      </div>
+      <h3>Layout</h3>
+      <div id="autoLayout">
+        <p class="hint">Text stacks automatically. Drag anything on the canvas to place it yourself.</p>
+        <div class="seg" id="posSeg" role="radiogroup" aria-label="Text position">
+          <button data-v="top" role="radio">Top</button>
+          <button data-v="center" role="radio">Centre</button>
+          <button data-v="lower" role="radio">Lower third</button>
+        </div>
+      </div>
+      <div id="customLayout" hidden>
+        <p class="hint"><b>Custom layout</b> — you've placed the text by hand. Each piece shrinks to fit its box.</p>
+        <button id="resetLayout">Reset to automatic layout</button>
+      </div>
+      <h3>Helpers</h3>
+      <label class="field switch"><span>Snap to guides</span><input type="checkbox" id="snapToggle" checked></label>
+      <label class="field switch"><span>Show safe zones</span><input type="checkbox" id="safeToggle"></label>
+    </section>
+
+    <!-- Selected element -->
+    <section data-tab="selected" hidden>
+      <button class="back" id="selBack">← All settings</button>
+      <h2 id="selTitle">Arabic</h2>
+      <p class="hint">Drag it on the canvas · corner handles resize · arrow keys nudge (Shift = more).</p>
+      <label class="field"><span>Size</span><input type="range" id="selSize" min="12" max="160"><output></output></label>
+      <label class="field switch"><span>Size follows the Text tab</span><input type="checkbox" id="selSizeAuto"></label>
+      <label class="field switch"><span>Own colour</span><input type="checkbox" id="selColorOn"></label>
+      <label class="field" id="selColorRow"><span>Colour</span><input type="color" id="selColor"></label>
+      <div class="field-col"><span>Align</span>
+        <div class="seg icons" id="selAlign" role="radiogroup" aria-label="Horizontal alignment">
+          <button data-v="left" role="radio" title="Align left"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg></button>
+          <button data-v="center" role="radio" title="Centre"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg></button>
+          <button data-v="right" role="radio" title="Align right"><svg viewBox="0 0 24 24"><path d="M4 6h16M10 10h10M4 14h16M10 18h10"/></svg></button>
+        </div></div>
+      <div class="custom-only">
+        <div class="field-col"><span>Inside its box</span>
+          <div class="seg icons" id="selVAlign" role="radiogroup" aria-label="Vertical alignment">
+            <button data-v="top" role="radio" title="Top of the box"><svg viewBox="0 0 24 24"><path d="M4 4h16M9 8h6v10H9z"/></svg></button>
+            <button data-v="middle" role="radio" title="Middle of the box"><svg viewBox="0 0 24 24"><path d="M4 12h16M9 6h6v12H9z"/></svg></button>
+            <button data-v="bottom" role="radio" title="Bottom of the box"><svg viewBox="0 0 24 24"><path d="M4 20h16M9 6h6v10H9z"/></svg></button>
+          </div></div>
+        <div class="xywh">
+          <label>X <input type="number" id="selX" step="0.5" min="0" max="100">%</label>
+          <label>Y <input type="number" id="selY" step="0.5" min="0" max="100">%</label>
+          <label>W <input type="number" id="selW" step="0.5" min="3" max="100">%</label>
+          <label>H <input type="number" id="selH" step="0.5" min="3" max="100">%</label>
+        </div>
+      </div>
+      <div class="row wrap">
+        <button id="selCenter">Centre on canvas</button>
+        <button id="selReset">Reset position</button>
+        <button id="selHide" class="danger-soft">Hide</button>
+      </div>
+    </section>
+  </aside>
+
+  <main class="stage-wrap" id="stageWrap">
+    <div class="stage" id="stage" aria-label="Canvas preview">
+      <div class="bg" id="bgLayer"><img id="bgImg" alt=""><video id="bgVid" muted loop playsinline></video></div>
+      <div class="layers" id="layers"></div>
+      <div class="safe" id="safe" hidden>
+        <div class="sz top"><span>Profile &amp; tabs</span></div>
+        <div class="sz bottom"><span>Caption &amp; audio</span></div>
+        <div class="sz right"><span>Buttons</span></div>
+      </div>
+      <div class="guides" id="guides"></div>
+      <div class="frames" id="frames"></div>
+      <div class="busy" id="busy" hidden></div>
+      <div class="bg-busy" id="bgBusy" hidden>Preparing background… the first time takes a few seconds</div>
+    </div>
+    <div class="stage-foot"><span id="status">Loading…</span><span id="layoutBadge" class="badge"></span></div>
+  </main>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="doneOverlay" hidden><div><h2>Style saved</h2><p id="doneMsg"></p></div></div>
+<script src="/static/editor.js"></script>
+<script src="/static/tour.js"></script>
+</body>
+</html>

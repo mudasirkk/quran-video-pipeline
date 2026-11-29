@@ -116,6 +116,8 @@ def save_style_preset(
 
 
 def delete_style_preset(name: str, account: str = LOCAL_ACCOUNT) -> dict:
+    if name in BUILTIN_STYLES:
+        raise ValueError(f"'{name}' is a built-in style and cannot be deleted")
     data = _load()
     if account in data["accounts"]:
         data["accounts"][account].pop(name, None)

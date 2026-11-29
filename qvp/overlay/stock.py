@@ -101,6 +101,15 @@ def search(
     out: list[StockItem] = []
     for i in range(max((len(r) for r in per_provider), default=0)):
         out += [r[i] for r in per_provider if i < len(r)]
+    if kind == "video":
+        # Pixabay's video search has no orientation filter: prefer clips
+        # shaped like the canvas, but never return nothing because of it.
+        def fits(it: StockItem) -> bool:
+            portrait = it.height > it.width
+            return portrait if orientation == "portrait" else not portrait
+
+        shaped = [it for it in out if fits(it)]
+        out = shaped or out
     return out
 
 
