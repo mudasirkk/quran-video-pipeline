@@ -36,7 +36,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from qvp.overlay.arabic_text import uthmani_words
 from qvp.overlay.spans import AyahSpan
-from qvp.overlay.textshape import Shaped, has_glyphs, metrics, shape
+from qvp.overlay.textshape import Shaped, has_glyphs, ink_box, metrics, shape
 from qvp.overlay.textshape import blit as _blit
 
 # ---- Render options ----------------------------------------------------
@@ -234,6 +234,13 @@ class _Line:
     role: str
     asc: float = 0.0
     desc: float = 0.0
+    ink_top: float = 0.0  # ink extents relative to the baseline (y down)
+    ink_bottom: float = 0.0
+
+    @property
+    def baseline(self) -> float:
+        """Baseline offset from the top of the line box."""
+        return (self.height - (self.asc + self.desc)) / 2 + self.asc
 
     @property
     def width(self) -> float:
@@ -334,7 +341,24 @@ def _make_line(runs, gap, height, role, rtl) -> _Line:
     runs = list(reversed(runs)) if rtl else list(runs)
     asc = max((metrics(r.font_path, r.size).ascent for r in runs), default=0)
     desc = max((metrics(r.font_path, r.size).descent for r in runs), default=0)
-    return _Line(runs, gap, height, role, asc, desc)
+    boxes = [ink_box(r) for r in runs]
+    top = min((b[1] for b in boxes if b[3] > b[1]), default=0)
+    bottom = max((b[3] for b in boxes if b[3] > b[1]), default=0)
+    return _Line(runs, gap, height, role, asc, desc, top, bottom)
+
+
+def _clear_ink_overlaps(block: _Block, pad: int) -> None:
+    """Add space wherever one line's ink would reach into the next line's.
+
+    Stacked Uthmani marks (shadda + vowel + waqf sign) can rise above a
+    line's box; without this they collide with the surah header or label.
+    """
+    for i in range(1, len(block.lines)):
+        prev, cur = block.lines[i - 1], block.lines[i]
+        between = (prev.height - prev.baseline) + block.spacing[i] + cur.baseline
+        needed = prev.ink_bottom - cur.ink_top + pad
+        if between < needed:
+            block.spacing[i] += int(needed - between + 0.5)
 
 
 def _translation_block(text, opts, size, max_w) -> list[_Line]:
@@ -407,6 +431,7 @@ def _layout_block(span, translations, opts: RenderOptions, scale: float) -> _Blo
             if j == 0:
                 space = int(ar_size * 0.45) if i == 0 else int(tr_size * 0.7)
             block.add(ln, space)
+    _clear_ink_overlaps(block, pad=max(4, tr_size // 4))
     return block
 
 
@@ -448,7 +473,7 @@ def _draw_layer(span: AyahSpan, opts: RenderOptions, translations: tuple[str, ..
         y += space
         x = (w - line.width) / 2
         x_min, x_max = min(x_min, x), max(x_max, x + line.width)
-        baseline = y + (line.height - (line.asc + line.desc)) / 2 + line.asc
+        baseline = y + line.baseline
         mask = masks.setdefault(line.role, np.zeros((h, w), dtype=np.uint8))
         for run in line.runs:
             _blit(mask, run, x, baseline)

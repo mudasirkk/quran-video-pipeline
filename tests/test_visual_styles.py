@@ -343,3 +343,15 @@ def test_style_editor_font_upload(editor, font):
         content_type="multipart/form-data",
     )
     assert bad.status_code == 400
+
+
+def test_header_never_touches_the_arabic(font):
+    """Stacked marks on the first line must not reach into the surah header."""
+    from qvp.overlay.render import _layout_block
+
+    opts = RenderOptions(surah_header=True, show_ayah_number=True)
+    block = _layout_block(_span(2, 80, " ".join(["قُلْ"] * 20)), (), opts, 1.0)
+    for i in range(1, len(block.lines)):
+        prev, cur = block.lines[i - 1], block.lines[i]
+        between = (prev.height - prev.baseline) + block.spacing[i] + cur.baseline
+        assert between >= prev.ink_bottom - cur.ink_top
