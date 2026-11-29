@@ -14,9 +14,11 @@ the details either way.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import time
 from dataclasses import asdict, dataclass
 
 PEXELS = "pexels"
@@ -28,6 +30,7 @@ _LICENSES = {
     PIXABAY: "Pixabay Content License (https://pixabay.com/service/license-summary/)",
 }
 _TIMEOUT = 20
+CACHE_TTL = 24 * 3600  # seconds; Pixabay requires caching requests for 24 h
 
 
 @dataclass
@@ -67,8 +70,14 @@ def search(
     per_page: int = 15,
     orientation: str = "landscape",
     session=None,
+    cache: bool = True,
 ) -> list[StockItem]:
-    """Search the configured providers; results interleaved by provider."""
+    """Search the configured providers; results interleaved by provider.
+
+    Responses are cached on disk for 24 hours (Pixabay's API terms require
+    it, and it saves quota): repeating a search within a day makes no
+    request.  The cache key never includes the API key.
+    """
     import requests
 
     session = session or requests
@@ -81,8 +90,14 @@ def search(
         )
     per_provider = []
     for p in providers:
-        fn = _pexels if p == PEXELS else _pixabay
-        per_provider.append(fn(session, keys[p], query, kind, per_page, orientation))
+        args = (query, kind, per_page, orientation)
+        hit = _cache_get(p, *args) if cache else None
+        if hit is None:
+            fn = _pexels if p == PEXELS else _pixabay
+            hit = fn(session, keys[p], *args)
+            if cache:
+                _cache_put(p, args, hit)
+        per_provider.append(hit)
     out: list[StockItem] = []
     for i in range(max((len(r) for r in per_provider), default=0)):
         out += [r[i] for r in per_provider if i < len(r)]
@@ -190,7 +205,9 @@ def _pixabay(session, key, query, kind, per_page, orientation) -> list[StockItem
             str(p["id"]),
             "image",
             p.get("webformatURL", ""),
-            p.get("largeImageURL", ""),
+            # fullHDURL (1920 px) needs approved full API access; the
+            # default key gets largeImageURL (1280 px).
+            p.get("fullHDURL") or p.get("largeImageURL", ""),
             int(p.get("imageWidth", 0)),
             int(p.get("imageHeight", 0)),
             p.get("user", ""),
@@ -198,6 +215,51 @@ def _pixabay(session, key, query, kind, per_page, orientation) -> list[StockItem
         )
         for p in r.json().get("hits", [])
     ]
+
+
+def _cache_path(provider: str, args: tuple) -> str:
+    query, kind, per_page, orientation = args
+    ident = json.dumps(
+        [provider, " ".join(query.lower().split()), kind, per_page, orientation]
+    )
+    digest = hashlib.sha1(ident.encode("utf-8")).hexdigest()[:20]
+    return os.path.join(stock_dir(), "search-cache", f"{provider}-{digest}.json")
+
+
+def _cache_get(provider: str, *args) -> list[StockItem] | None:
+    path = _cache_path(provider, args)
+    try:
+        if time.time() - os.path.getmtime(path) > CACHE_TTL:
+            os.remove(path)
+            return None
+        with open(path, encoding="utf-8") as f:
+            return [StockItem(**d) for d in json.load(f)]
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _cache_put(provider: str, args: tuple, items: list[StockItem]) -> None:
+    path = _cache_path(provider, args)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        _prune_cache(os.path.dirname(path))
+        tmp = path + ".part"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump([i.to_dict() for i in items], f)
+        os.replace(tmp, path)
+    except OSError:
+        pass  # caching is best-effort
+
+
+def _prune_cache(folder: str) -> None:
+    now = time.time()
+    for name in os.listdir(folder):
+        p = os.path.join(folder, name)
+        try:
+            if now - os.path.getmtime(p) > CACHE_TTL:
+                os.remove(p)
+        except OSError:
+            pass
 
 
 def _best_video_file(files, wkey, hkey, urlkey, target_h: int = 1080):
