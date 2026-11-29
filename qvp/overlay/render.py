@@ -10,12 +10,15 @@ Design notes:
   shaped by HarfBuzz and drawn by FreeType (:mod:`qvp.overlay.textshape`),
   so any OpenType font works -- each haraka sits on its own letter -- and
   translations in Urdu, Bengali, Chinese ... get a matching Noto font.
+* The layer is made of *elements*: the surah header, the ``2:255`` label,
+  the Arabic (optionally ending in a ﴿٢٥٥﴾ or ۝ marker) and the
+  translations (one element each, or one group).  In the **auto** layout
+  they stack at ``position``; long ayahs shrink to fit, the translation never
+  below a legible minimum.  In the **custom** layout every element has its
+  own box (dragged in the style editor) and its text shrinks to fit that
+  box, so no ayah can push one element into another.
 * Text is drawn into coverage masks, then coloured; shadow, outline, glow
   and the optional panel are mask operations, identical for every font.
-* Long ayahs wrap onto several lines and shrink to fit; translations wrap
-  too.  Layout: optional surah header, optional ``2:255`` label, the
-  Arabic (optionally ending in an inline ﴿٢٥٥﴾ marker), then one or more
-  translation blocks.
 * An ayah's layer is drawn once and cached; frames copy it (or fade its
   alpha), which keeps rendering cheap for hour-long montages.
 * Default highlight is **ayah-level**: the active ayah is shown at full
@@ -44,6 +47,23 @@ from qvp.overlay.textshape import blit as _blit
 RGB = tuple[int, int, int]
 
 
+@dataclass(frozen=True)
+class ElementSpec:
+    """One text element as the renderer sees it (see ``style.Element``).
+
+    ``box`` is ``(x, y, w, h)`` in canvas fractions for the custom layout,
+    ``None`` to stack it in the auto layout.  ``size`` 0 and ``color`` None
+    inherit the option-wide values.
+    """
+
+    key: str  # header | number | arabic | translations | tr:<edition>
+    box: tuple[float, float, float, float] | None = None
+    size: int = 0
+    color: RGB | None = None
+    align: str = "center"
+    valign: str = "middle"
+
+
 @dataclass
 class RenderOptions:
     width: int = 1920
@@ -61,9 +81,10 @@ class RenderOptions:
     y_anchor: float = 0.5  # vertical centre for position="center"
     margin_x: float = 0.07  # side margin as fraction of width
     arabic_line_height: float = 1.75  # x font size
-    max_arabic_lines: int = 4  # shrink the font for longer ayahs ...
-    min_arabic_size: int = 34  # ... but never below this
-    max_block_height: float = 0.9  # text block may use this much of the height
+    max_arabic_lines: int = 99  # legacy knob; the fit is height-based now
+    min_arabic_size: int = 34  # long ayahs shrink, but never below this
+    min_translation_size: int = 22  # legible floor (px at a 1080 short side)
+    max_block_height: float = 0.9  # auto layout may use this much of the height
     # Layout & effects (see qvp.overlay.style for the user-facing names)
     position: str = "center"  # center | lower | top
     outline_width: int = 0
@@ -76,6 +97,9 @@ class RenderOptions:
     panel_radius: int = 24
     surah_header: bool = False
     inline_ayah_marker: bool = False  # ﴿٢٥٥﴾ after the last word
+    medallion_marker: bool = False  # ۝ end-of-ayah medallion after it
+    # Per-element layout/overrides; () = derive from the flags above
+    elements: tuple[ElementSpec, ...] = ()
 
 
 # ---- Fonts --------------------------------------------------------------
@@ -197,12 +221,51 @@ def render_ayah_layer(
     return layer
 
 
+@dataclass
+class ElementLayer:
+    """One rendered element, for the style editor's live canvas."""
+
+    key: str
+    image: Image.Image  # RGBA crop (text + effects [+ its own panel])
+    x: int  # where the crop sits on the canvas
+    y: int
+    rect: tuple[int, int, int, int]  # the text's layout box (x0, y0, x1, y1)
+    box: tuple[int, int, int, int] | None  # custom-layout box (x, y, w, h) px
+    overflow: bool  # text did not fit its box even at the minimum size
+    size: int  # the font size actually used (after shrink-to-fit)
+
+
+def render_element_layers(
+    span: AyahSpan, opts: RenderOptions, translation: str | Sequence[str] = ""
+) -> tuple[list[ElementLayer], ElementLayer | None]:
+    """Each element drawn on its own, plus the shared panel (auto layout).
+
+    Compositing these in order reproduces :func:`render_ayah_layer`.
+    """
+    lines = _translation_lines(translation) if opts.show_translation else ()
+    placed = _place_elements(span, opts, lines)
+    panel = None
+    if opts.panel and not _is_custom(opts) and placed:
+        box = _panel_box([p.rect for p in placed], _panel_pad(placed, opts))
+        img, x0, y0 = _panel_image(box, opts)
+        panel = ElementLayer("panel", img, x0, y0, box, None, False, 0)
+    layers = []
+    for p in placed:
+        img, x0, y0 = _draw_element(p, opts, own_panel=opts.panel and p.box is not None)
+        layers.append(
+            ElementLayer(p.key, img, x0, y0, p.rect, p.box, p.overflow, p.size)
+        )
+    return layers, panel
+
+
 def _translation_lines(translation) -> tuple[str, ...]:
+    """Translations in edition order; a missing one stays as ``""``."""
     if not translation:
         return ()
     if isinstance(translation, str):
         translation = (translation,)
-    return tuple(t.strip() for t in translation if t and t.strip())
+    out = tuple((t or "").strip() for t in translation)
+    return out if any(out) else ()
 
 
 def display_words(span: AyahSpan) -> list[str]:
@@ -213,7 +276,7 @@ def display_words(span: AyahSpan) -> list[str]:
     return (span.text or span.ref).split()
 
 
-# ---- Layout ------------------------------------------------------------
+# ---- Lines -------------------------------------------------------------
 
 _AR_DIGITS = str.maketrans("0123456789", "٠١٢٣٤٥٦٧٨٩")
 
@@ -253,8 +316,6 @@ class _Line:
 class _Block:
     lines: list[_Line] = field(default_factory=list)
     spacing: list[int] = field(default_factory=list)  # space *before* each line
-    arabic_lines: int = 0
-    arabic_size: int = 0
 
     def add(self, line: _Line, space_before: int = 0) -> None:
         self.lines.append(line)
@@ -263,6 +324,10 @@ class _Block:
     @property
     def height(self) -> int:
         return sum(ln.height for ln in self.lines) + sum(self.spacing)
+
+    @property
+    def width(self) -> float:
+        return max((ln.width for ln in self.lines), default=0.0)
 
 
 def _is_numeric(word: str) -> bool:
@@ -304,14 +369,73 @@ def _concat(parts: list[Shaped]) -> Shaped:
 
 
 def _ayah_marker(ayah: int, font: str, size: int) -> Shaped:
-    """The inline end-of-ayah marker ﴿٢٥٥﴾ (visual order: ﴾ digits ﴿)."""
+    """The inline end-of-ayah marker ﴿٢٥٥﴾, brackets curving outwards.
+
+    Laid out left to right: U+FD3E (drawn like "(") on the left, the
+    digits, U+FD3F (drawn like ")") on the right -- the way a mushaf
+    encloses the number.
+    """
     digits = shape(str(ayah).translate(_AR_DIGITS), font, size, "ltr")
     if has_glyphs("﴾﴿", font):
-        left = shape("﴿", font, size, "ltr")
-        right = shape("﴾", font, size, "ltr")
+        left = shape("﴾", font, size, "ltr")
+        right = shape("﴿", font, size, "ltr")
     else:
         left, right = shape("(", font, size, "ltr"), shape(")", font, size, "ltr")
     return _concat([left, digits, right])
+
+
+def _medallion_marker(ayah: int, font: str, size: int) -> Shaped:
+    """The ۝ end-of-ayah medallion with the number inside it.
+
+    Fonts with Quranic support (Amiri, Scheherazade, Noto Naskh) enclose
+    the digits that follow U+06DD.  Fonts without the glyph fall back to
+    the bracket marker.
+    """
+    if not has_glyphs("۝", font):
+        return _ayah_marker(ayah, font, size)
+    return _enclosed_medallion(str(ayah).translate(_AR_DIGITS), font, size)
+
+
+@lru_cache(maxsize=4096)
+def _enclosed_medallion(digits: str, font: str, size: int) -> Shaped:
+    """Shape ۝ + digits so the digits land inside the medallion.
+
+    Fonts disagree on the pen position their digit offsets assume (Noto
+    Naskh: the medallion's origin; Amiri / Scheherazade: its far side), so
+    try both directions and keep the one whose digits sit inside the ring.
+    """
+    from qvp.overlay.textshape import sized_font
+
+    f = sized_font(font, size)
+    best, best_err = None, None
+    for direction in ("rtl", "ltr"):
+        sh = shape("۝" + digits, font, size, direction)
+        ring = [g for g in sh.glyphs if f.glyph(g[0])[0].shape[1] > size * 0.6]
+        if not ring:
+            continue
+        rg, rx, _ = ring[0]
+        _, rl, _ = f.glyph(rg)
+        r0 = rx + rl
+        r1 = r0 + f.glyph(rg)[0].shape[1]
+        err = 0.0
+        for g, x, _ in sh.glyphs:
+            if (g, x) == (rg, rx):
+                continue
+            arr, gl, _ = f.glyph(g)
+            cx = x + gl + arr.shape[1] / 2
+            err += max(0.0, r0 - cx, cx - r1)
+        if best_err is None or err < best_err:
+            best, best_err = sh, err
+    sh = best or shape("۝" + digits, font, size, "rtl")
+    left = ink_box(sh)[0]
+    if left < 0:  # keep the ink at x >= 0 so it lines up as a word
+        sh = Shaped(
+            tuple((g, x - left, y) for g, x, y in sh.glyphs),
+            max(sh.width, ink_box(sh)[2]) - left,
+            sh.font_path,
+            sh.size,
+        )
+    return sh
 
 
 def _space(font: str, size: int) -> float:
@@ -361,6 +485,102 @@ def _clear_ink_overlaps(block: _Block, pad: int) -> None:
             block.spacing[i] += int(needed - between + 0.5)
 
 
+# ---- Element content ---------------------------------------------------
+
+
+def _role(key: str) -> str:
+    if key == "arabic":
+        return "arabic"
+    if key == "header":
+        return "header"
+    if key == "number":
+        return "label"
+    return "translation"
+
+
+def _is_custom(opts: RenderOptions) -> bool:
+    return any(s.box is not None for s in opts.elements)
+
+
+def _element_specs(opts: RenderOptions, translations: tuple[str, ...]):
+    """``[(spec, texts)]`` for the visible elements, top to bottom."""
+    specs = list(opts.elements)
+    if not specs:  # legacy options: derive from the flags
+        if opts.surah_header:
+            specs.append(ElementSpec("header"))
+        if opts.show_ayah_number:
+            specs.append(ElementSpec("number"))
+        specs.append(ElementSpec("arabic"))
+        if translations:
+            specs.append(ElementSpec("translations"))
+    out, tr_i = [], 0
+    tr_specs = [s for s in specs if s.key.startswith("tr:")]
+    for s in specs:
+        if s.key == "translations":
+            texts = tuple(t for t in translations if t)
+            if texts:
+                out.append((s, texts))
+        elif s.key.startswith("tr:"):
+            text = translations[tr_i] if tr_i < len(translations) else ""
+            tr_i += 1
+            if s is tr_specs[-1] and tr_i < len(translations):
+                # more translations than boxes: stack the rest in the last
+                text = "\n".join(t for t in (text, *translations[tr_i:]) if t)
+            if text:
+                out.append((s, tuple(text.split("\n"))))
+        else:
+            out.append((s, ()))
+    return out
+
+
+def _base_size(spec: ElementSpec, opts: RenderOptions) -> int:
+    if spec.size:
+        return int(spec.size)
+    return opts.arabic_size if spec.key == "arabic" else opts.translation_size
+
+
+def _min_size(spec: ElementSpec, opts: RenderOptions) -> int:
+    base = _base_size(spec, opts)
+    if spec.key == "arabic":
+        return min(base, opts.min_arabic_size)
+    short = min(opts.width, opts.height)
+    floor = max(10, round(opts.min_translation_size * short / 1080))
+    if spec.key in ("header", "number"):
+        floor = int(floor * 0.8)
+    return min(base, floor)
+
+
+def _build(span, spec, texts, size, max_w, opts) -> _Block:
+    """Lay out one element's lines at font *size*, wrapped to *max_w*."""
+    block = _Block()
+    if spec.key == "header":
+        line = _header_line(span, opts, size)
+        if line:
+            block.add(line)
+    elif spec.key == "number":
+        label = shape(f"{span.surah}:{span.ayah}", _latin_font(opts), size, "ltr")
+        block.add(_make_line([label], 0, int(size * 1.6), "label", rtl=False))
+    elif spec.key == "arabic":
+        font = _arabic_font(opts)
+        words = [
+            _shape_word(_drawable(w, font), font, size) for w in display_words(span)
+        ]
+        if opts.medallion_marker:
+            words.append(_medallion_marker(span.ayah, font, size))
+        elif opts.inline_ayah_marker:
+            words.append(_ayah_marker(span.ayah, font, size))
+        gap = max(8.0, size / 4)
+        line_h = int(size * opts.arabic_line_height)
+        for ln in _wrap(words, gap, max_w):
+            block.add(_make_line(ln, gap, line_h, "arabic", rtl=True))
+    else:
+        for i, text in enumerate(texts):
+            for j, ln in enumerate(_translation_block(text, opts, size, max_w)):
+                block.add(ln, int(size * 0.7) if (i and j == 0) else 0)
+    _clear_ink_overlaps(block, pad=max(3, size // 6))
+    return block
+
+
 def _translation_block(text, opts, size, max_w) -> list[_Line]:
     from qvp.overlay.fonts import font_for_text, text_script
 
@@ -396,99 +616,256 @@ def _header_line(span: AyahSpan, opts, tr_size) -> _Line | None:
     return _make_line(runs, gap, int(tr_size * 2.3), "header", rtl=False)
 
 
-def _layout_block(span, translations, opts: RenderOptions, scale: float) -> _Block:
-    max_w = opts.width * (1 - 2 * opts.margin_x)
-    ar_size = max(opts.min_arabic_size, int(opts.arabic_size * scale))
-    tr_size = max(14, int(opts.translation_size * scale))
-    ar_font = _arabic_font(opts)
-    block = _Block(arabic_size=ar_size)
-
-    if opts.surah_header:
-        header = _header_line(span, opts, tr_size)
-        if header:
-            block.add(header)
-    if opts.show_ayah_number:
-        label = shape(f"{span.surah}:{span.ayah}", _latin_font(opts), tr_size, "ltr")
-        block.add(_make_line([label], 0, int(tr_size * 1.6), "label", rtl=False))
-
-    words = [
-        _shape_word(_drawable(w, ar_font), ar_font, ar_size)
-        for w in display_words(span)
-    ]
-    if opts.inline_ayah_marker:
-        words.append(_ayah_marker(span.ayah, ar_font, ar_size))
-    gap = max(8.0, ar_size / 4)
-    ar_h = int(ar_size * opts.arabic_line_height)
-    ar_lines = _wrap(words, gap, max_w)
-    for ln in ar_lines:
-        block.add(_make_line(ln, gap, ar_h, "arabic", rtl=True))
-    block.arabic_lines = len(ar_lines)
-
-    for i, text in enumerate(translations):
-        lines = _translation_block(text, opts, tr_size, max_w)
-        for j, ln in enumerate(lines):
-            space = 0
-            if j == 0:
-                space = int(ar_size * 0.45) if i == 0 else int(tr_size * 0.7)
-            block.add(ln, space)
-    _clear_ink_overlaps(block, pad=max(4, tr_size // 4))
-    return block
+# ---- Placement ---------------------------------------------------------
 
 
-def _fit_block(span, translations, opts: RenderOptions) -> _Block:
-    """Largest scale whose layout fits the line budget and the frame height.
+@dataclass
+class _Placed:
+    key: str
+    block: _Block
+    top: float  # y of the block's first line box
+    left: float  # x of the area the lines are aligned in
+    area_w: float  # width of that area
+    align: str
+    rect: tuple[int, int, int, int]  # (x0, y0, x1, y1) of the text
+    box: tuple[int, int, int, int] | None
+    overflow: bool
+    size: int
+    color: RGB | None
 
-    Long ayahs (2:282 has 128 words) shrink Arabic and translation together
-    until the whole block fits; the Arabic never goes below
-    ``min_arabic_size``.
+    def line_xs(self):
+        """``(line, x, baseline)`` for every line, in canvas pixels."""
+        y = self.top
+        for line, space in zip(self.block.lines, self.block.spacing, strict=True):
+            y += space
+            if self.align == "left":
+                x = self.left
+            elif self.align == "right":
+                x = self.left + self.area_w - line.width
+            else:
+                x = self.left + (self.area_w - line.width) / 2
+            yield line, x, y + line.baseline
+            y += line.height
+
+
+def _rect_of(p: _Placed) -> tuple[int, int, int, int]:
+    xs = [(x, x + line.width) for line, x, _ in p.line_xs()]
+    x0 = min((a for a, _ in xs), default=p.left)
+    x1 = max((b for _, b in xs), default=p.left)
+    return (int(x0), int(p.top), int(x1 + 0.5), int(p.top + p.block.height + 0.5))
+
+
+def _place_elements(span, opts: RenderOptions, translations) -> list[_Placed]:
+    items = _element_specs(opts, translations)
+    if not items:
+        return []
+    if _is_custom(opts):
+        return [_place_in_box(span, s, t, opts) for s, t in items]
+    return _place_auto(span, items, opts)
+
+
+def _place_in_box(span, spec: ElementSpec, texts, opts: RenderOptions) -> _Placed:
+    """Custom layout: shrink the element's text until it fits its box."""
+    W, H = opts.width, opts.height
+    box = spec.box or (opts.margin_x, 0.1, 1 - 2 * opts.margin_x, 0.3)
+    bx, by, bw, bh = box[0] * W, box[1] * H, box[2] * W, box[3] * H
+    size, floor = _base_size(spec, opts), _min_size(spec, opts)
+    while True:
+        block = _build(span, spec, texts, size, bw, opts)
+        fits = block.height <= bh and block.width <= bw + 0.5
+        if fits or size <= floor:
+            break
+        size = max(floor, int(size * 0.92))
+    slack = bh - block.height
+    top = by + {"top": 0, "middle": slack / 2, "bottom": slack}.get(spec.valign, 0)
+    if slack < 0:
+        top = by  # overflowing text runs off the bottom, never over the top
+    p = _Placed(
+        spec.key,
+        block,
+        top,
+        bx,
+        bw,
+        spec.align,
+        (0, 0, 0, 0),
+        (int(bx), int(by), int(bw), int(bh)),
+        not fits,
+        size,
+        spec.color,
+    )
+    p.rect = _rect_of(p)
+    return p
+
+
+def _gap_before(key: str, prev: str | None, sizes: dict) -> int:
+    if prev is None:
+        return 0
+    if _role(key) == "translation":
+        if _role(prev) == "translation":
+            return int(sizes[key] * 0.7)
+        return int(sizes.get("arabic", sizes[key]) * 0.45)
+    if key == "arabic":
+        return int(sizes["arabic"] * 0.1)
+    return 0
+
+
+def _place_auto(span, items, opts: RenderOptions) -> list[_Placed]:
+    """Auto layout: stack the elements; shrink long ayahs to fit.
+
+    Arabic and translations shrink together, but a translation stops at a
+    legible minimum and the Arabic at ``min_arabic_size``.
     """
-    budget = int(opts.height * opts.max_block_height)
+    W, H = opts.width, opts.height
+    max_w = W * (1 - 2 * opts.margin_x)
+    budget = int(H * opts.max_block_height)
     scale = 1.0
     while True:
-        block = _layout_block(span, translations, opts, scale)
-        fits = block.arabic_lines <= opts.max_arabic_lines and block.height <= budget
-        if fits or block.arabic_size <= opts.min_arabic_size:
-            return block
-        scale *= 0.9
+        sizes, blocks = {}, {}
+        for spec, texts in items:
+            size = max(_min_size(spec, opts), int(_base_size(spec, opts) * scale))
+            sizes[spec.key] = size
+            blocks[spec.key] = _build(span, spec, texts, size, max_w, opts)
+        # One block over everything so ink clearance works across elements.
+        whole, owner, prev = _Block(), [], None
+        for spec, _ in items:
+            b = blocks[spec.key]
+            for i, (ln, sp) in enumerate(zip(b.lines, b.spacing, strict=True)):
+                whole.add(ln, _gap_before(spec.key, prev, sizes) if i == 0 else sp)
+                owner.append(spec.key)
+            prev = spec.key
+        _clear_ink_overlaps(whole, pad=max(4, opts.translation_size // 4))
+        ar = sizes.get("arabic", 0)
+        if whole.height <= budget or ar <= opts.min_arabic_size or scale < 0.2:
+            break
+        scale *= 0.92
 
-
-def _block_top(block: _Block, opts: RenderOptions) -> int:
     if opts.position == "lower":
-        return int(opts.height * 0.93) - block.height
-    if opts.position == "top":
-        return int(opts.height * 0.07)
-    return int(opts.height * opts.y_anchor) - block.height // 2
+        top = int(H * 0.93) - whole.height
+    elif opts.position == "top":
+        top = int(H * 0.07)
+    else:
+        top = int(H * opts.y_anchor) - whole.height // 2
+    top = max(top, 0) if whole.height <= H else top
+
+    placed, y, i = [], float(top), 0
+    for spec, _ in items:
+        el = _Block()
+        start = None
+        while i < len(whole.lines) and owner[i] == spec.key:
+            y += whole.spacing[i]
+            if start is None:
+                start = y
+            el.add(whole.lines[i], 0 if not el.lines else whole.spacing[i])
+            y += whole.lines[i].height
+            i += 1
+        if start is None:
+            continue
+        p = _Placed(
+            spec.key,
+            el,
+            start,
+            W * opts.margin_x,
+            max_w,
+            spec.align,
+            (0, 0, 0, 0),
+            None,
+            whole.height > budget and spec.key == "arabic",
+            sizes[spec.key],
+            spec.color,
+        )
+        p.rect = _rect_of(p)
+        placed.append(p)
+    return placed
 
 
 # ---- Drawing -----------------------------------------------------------
 
 
-def _draw_layer(span: AyahSpan, opts: RenderOptions, translations: tuple[str, ...]):
-    w, h = opts.width, opts.height
-    block = _fit_block(span, translations, opts)
-    masks: dict[str, np.ndarray] = {}
-    y = _block_top(block, opts)
-    x_min, x_max = w, 0
-    for line, space in zip(block.lines, block.spacing, strict=True):
-        y += space
-        x = (w - line.width) / 2
-        x_min, x_max = min(x_min, x), max(x_max, x + line.width)
-        baseline = y + line.baseline
-        mask = masks.setdefault(line.role, np.zeros((h, w), dtype=np.uint8))
-        for run in line.runs:
-            _blit(mask, run, x, baseline)
-            x += run.width + line.gap
-        y += line.height
+def _effect_pad(opts: RenderOptions) -> int:
+    return int(opts.outline_width + opts.glow * 3 + 8 + (4 if opts.shadow else 0))
 
-    top = _block_top(block, opts)
-    pad = int(block.arabic_size * 0.4)
-    panel_box = (
-        int(x_min) - pad,
-        top - pad,
-        int(x_max) + pad,
-        top + block.height + pad,
+
+def _panel_pad(placed: list[_Placed], opts: RenderOptions) -> int:
+    ar = next((p.size for p in placed if p.key == "arabic"), opts.arabic_size)
+    return int(ar * 0.4)
+
+
+def _panel_box(rects, pad) -> tuple[int, int, int, int]:
+    return (
+        min(r[0] for r in rects) - pad,
+        min(r[1] for r in rects) - pad,
+        max(r[2] for r in rects) + pad,
+        max(r[3] for r in rects) + pad,
     )
-    return _compose(masks, opts, panel_box)
+
+
+def _panel_image(box, opts: RenderOptions):
+    x0, y0, x1, y1 = box
+    img = Image.new("RGBA", (max(1, x1 - x0), max(1, y1 - y0)), (0, 0, 0, 0))
+    fill = (*opts.panel_color, int(255 * opts.panel_opacity))
+    ImageDraw.Draw(img).rounded_rectangle(
+        (0, 0, img.width - 1, img.height - 1), radius=opts.panel_radius, fill=fill
+    )
+    return img, x0, y0
+
+
+def _draw_element(p: _Placed, opts: RenderOptions, own_panel: bool = False):
+    """``(rgba, x0, y0)``: the element's text + effects, cropped."""
+    pad = _effect_pad(opts)
+    lines = list(p.line_xs())
+    x0 = y0 = 10**9
+    x1 = y1 = -(10**9)
+    for line, x, base in lines:
+        x0, x1 = min(x0, x - p.size * 0.5), max(x1, x + line.width + p.size * 0.5)
+        y0 = min(y0, base + line.ink_top)
+        y1 = max(y1, base + line.ink_bottom)
+    if not lines:
+        return Image.new("RGBA", (1, 1), (0, 0, 0, 0)), 0, 0
+    panel_pad = int(p.size * 0.35)
+    if own_panel:
+        r = p.rect
+        x0, y0 = min(x0, r[0] - panel_pad), min(y0, r[1] - panel_pad)
+        x1, y1 = max(x1, r[2] + panel_pad), max(y1, r[3] + panel_pad)
+    cx0, cy0 = int(x0) - pad, int(y0) - pad
+    cw, ch = int(x1) + pad - cx0, int(y1) + pad - cy0
+    masks: dict[str, np.ndarray] = {}
+    for line, x, base in lines:
+        mask = masks.setdefault(line.role, np.zeros((ch, cw), dtype=np.uint8))
+        for run in line.runs:
+            _blit(mask, run, x - cx0, base - cy0)
+            x += run.width + line.gap
+    out = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    if own_panel:
+        r = p.rect
+        box = (
+            r[0] - panel_pad - cx0,
+            r[1] - panel_pad - cy0,
+            r[2] + panel_pad - cx0,
+            r[3] + panel_pad - cy0,
+        )
+        fill = (*opts.panel_color, int(255 * opts.panel_opacity))
+        ImageDraw.Draw(out).rounded_rectangle(box, radius=opts.panel_radius, fill=fill)
+    out.alpha_composite(_effects(masks, opts, p.color))
+    return out, cx0, cy0
+
+
+def _draw_layer(span: AyahSpan, opts: RenderOptions, translations: tuple[str, ...]):
+    layers, panel = render_element_layers(span, opts, translations)
+    out = Image.new("RGBA", (opts.width, opts.height), (0, 0, 0, 0))
+    for el in ([panel] if panel else []) + layers:
+        _paste(out, el.image, el.x, el.y)
+    return out
+
+
+def _paste(dst: Image.Image, src: Image.Image, x: int, y: int) -> None:
+    """alpha_composite *src* at (x, y), clipping at the canvas edges."""
+    sx0, sy0 = max(0, -x), max(0, -y)
+    sx1 = min(src.width, dst.width - x)
+    sy1 = min(src.height, dst.height - y)
+    if sx0 >= sx1 or sy0 >= sy1:
+        return
+    part = src.crop((sx0, sy0, sx1, sy1))
+    dst.alpha_composite(part, dest=(x + sx0, y + sy0))
 
 
 def _layer(color: RGB, alpha: np.ndarray, opacity: float = 1.0) -> Image.Image:
@@ -498,20 +875,12 @@ def _layer(color: RGB, alpha: np.ndarray, opacity: float = 1.0) -> Image.Image:
     return img
 
 
-def _compose(
-    masks: dict[str, np.ndarray], opts: RenderOptions, panel_box
+def _effects(
+    masks: dict[str, np.ndarray], opts: RenderOptions, color: RGB | None = None
 ) -> Image.Image:
-    """Colour the masks and stack panel, glow, shadow, outline and fills."""
-    out = Image.new("RGBA", (opts.width, opts.height), (0, 0, 0, 0))
-    if opts.panel and masks:
-        panel = Image.new("RGBA", out.size, (0, 0, 0, 0))
-        fill = (*opts.panel_color, int(255 * opts.panel_opacity))
-        ImageDraw.Draw(panel).rounded_rectangle(
-            panel_box, radius=opts.panel_radius, fill=fill
-        )
-        out.alpha_composite(panel)
-    if not masks:
-        return out
+    """Colour the masks and stack glow, shadow, outline and fills."""
+    h, w = next(iter(masks.values())).shape
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     union = np.maximum.reduce(list(masks.values()))
     union_img = Image.fromarray(union, "L")
     if opts.glow > 0:
@@ -528,7 +897,7 @@ def _compose(
         out.alpha_composite(_layer(opts.outline_color, ring))
     for role, mask in masks.items():
         attr, opacity = _ROLES[role]
-        out.alpha_composite(_layer(getattr(opts, attr), mask, opacity))
+        out.alpha_composite(_layer(color or getattr(opts, attr), mask, opacity))
     return out
 
 

@@ -82,10 +82,69 @@ def test_to_render_options_maps_layout(monkeypatch):
         Style(aspect="9:16", position="lower", ayah_marker="inline", panel=True)
     )
     assert (o.width, o.height) == (1080, 1920)
-    assert o.position == "lower" and o.max_block_height < 0.5
+    assert o.position == "lower" and o.max_block_height <= 0.5
     assert o.inline_ayah_marker and not o.show_ayah_number and o.panel
+    assert [e.key for e in o.elements] == ["arabic", "tr:en.sahih"]
+    assert all(e.box is None for e in o.elements)  # auto layout
     none = to_render_options(Style(translations=[], ayah_marker="none"))
     assert not none.show_translation and not none.show_ayah_number
+    med = to_render_options(Style(ayah_marker="medallion"))
+    assert med.medallion_marker and not med.inline_ayah_marker
+
+
+def test_element_keys_and_custom_layout(monkeypatch):
+    import qvp.overlay.fonts as fonts
+    from qvp.overlay.style import Element, default_elements, to_render_options
+
+    monkeypatch.setattr(fonts, "resolve_font", lambda spec, script="arabic": None)
+    s = Style(
+        surah_header=True,
+        translations=["en.sahih", "ur.jalandhry"],
+        transliteration=True,
+    )
+    assert s.element_keys() == [
+        "header",
+        "number",
+        "arabic",
+        "tr:en.sahih",
+        "tr:ur.jalandhry",
+        "tr:en.transliteration",
+    ]
+    s.group_translations = True
+    assert s.element_keys()[-1] == "translations"
+    boxes = default_elements(s)
+    ys = [boxes[k].y for k in s.element_keys()]
+    assert ys == sorted(ys) and all(0 <= b.y <= 1 for b in boxes.values())
+    s.layout_mode = "custom"
+    s.elements = {"arabic": Element(x=0.1, y=0.2, w=0.5, h=0.3, size=90)}
+    o = to_render_options(s)
+    ar = next(e for e in o.elements if e.key == "arabic")
+    assert ar.box == (0.1, 0.2, 0.5, 0.3) and ar.size == 90
+    assert all(e.box is not None for e in o.elements)  # missing ones get defaults
+
+
+def test_element_validation_and_round_trip(tmp_path):
+    from qvp.overlay.style import Element
+
+    s = Style.from_dict(
+        {
+            "layout_mode": "custom",
+            "elements": {"arabic": {"x": 0.95, "y": -1, "w": 0.5, "h": 2, "bogus": 1}},
+        }
+    )
+    el = s.elements["arabic"]
+    assert el.x == 0.5 and el.y == 0.0 and el.h == 1.0  # clamped inside the canvas
+    assert load_style(save_style(s, str(tmp_path / "s.json"))) == s
+    with pytest.raises(ValueError):
+        Style.from_dict({"elements": {"arabic": {"align": "justify"}}})
+    with pytest.raises(ValueError):
+        Style.from_dict({"elements": {"arabic": {"color": "gold"}}})
+    with pytest.raises(ValueError):
+        Style.from_dict({"layout_mode": "free"})
+    assert isinstance(Style().elements, dict) and Element().align == "center"
+    # an element with only a size override has no box until it is placed
+    sized = Style.from_dict({"elements": {"header": {"size": 40, "x": 0.2}}})
+    assert not sized.elements["header"].has_box and sized.elements["header"].size == 40
 
 
 def test_presets_store(tmp_path, monkeypatch):

@@ -1,5 +1,47 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
+## Style editor v2 — drag layout, bug fixes, redesign, guide  ✅ done (branch `feature/style-editor-v2`)
+Audit (every option swept through /api/preview + visual check) found:
+- Ayah marker brackets reversed: renders )١٠٢( instead of ﴿١٠٢﴾ enclosing the number
+- Long ayahs: translation shrinks with the Arabic until unreadable (~10 px);
+  translation size slider shrinks the Arabic; Arabic size slider barely moves
+  long ayahs; "top"/"lower" squeeze text into 42% of the frame; 9:16 caps
+  Arabic at 4 lines so text fills ~1/3 of a tall canvas
+- My image / My video with no file yet → red error instead of a prompt
+- Deleting a built-in preset silently does nothing; preset needs a separate
+  "Apply"; dropdown doesn't reflect the current style
+- Font upload always becomes the Arabic font; outline colour / panel /
+  glow-colour controls shown while their feature is off; fade + slow zoom
+  can't be previewed; Finish says "rendering" when it may not
+- Stock videos ignore the canvas orientation; key form shown even when a key
+  is already set in the environment
+
+Plan:
+- [x] 1. Layout model: each text element (surah header, ayah number, Arabic,
+      translations) is a box {x, y, w, h} on the canvas; text auto-fits inside
+      its box, so no ayah length can make elements overlap. Old styles keep
+      working (position preset → default boxes). Per-element size/colour/
+      align/panel. Saved in style.json, used by the real render.
+- [x] 2. Renderer: per-element fit (Arabic and translation sized
+      independently, translation never below a legible minimum), fixed
+      ayah marker (plus the round ۝ medallion as an option), tall-canvas
+      line limits
+- [x] 3. Editor rewrite (patterns from Canva/CapCut/Kapwing): canvas-first;
+      click to select an element → drag to move, handles to resize, snapping
+      to centre lines and other boxes, arrow-key nudge; contextual inspector
+      shows only the selected element's settings; left rail tabs
+      (Templates · Background · Text · Effects); templates apply on click
+      with thumbnails; undo/redo; reset; 9:16 safe-zone overlay; preview any
+      ayah incl. "longest in this recording" with overflow warnings; play
+      button to preview fades; elements composited client-side so dragging
+      is instant
+- [x] 4. Fix every audit bug above
+- [x] 5. Animated guide: in-app guided tour (spotlight + animated cursor
+      demonstrating select/drag/resize/templates/background/export),
+      replayable from a ? button, shown on first open
+- [x] 6. Tests: layout/fit unit tests, API tests, then a full manual
+      run-through of every control in the browser; ruff + pytest; PR
+
 ## Visual customization  ✅ done (branch `feature/visual-styles`)
 - [x] Style model + presets, translations (any edition), font catalog,
       HarfBuzz/FreeType text engine, styled renderer, backgrounds + ffmpeg

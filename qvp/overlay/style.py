@@ -25,10 +25,57 @@ ASPECTS: dict[str, tuple[int, int]] = {
     "4:5": (1080, 1350),
 }
 POSITIONS = ("center", "lower", "top")
-AYAH_MARKERS = ("label", "inline", "none")  # "2:255" above / ﴿٢٥٥﴾ / off
+# "2:255" above / ﴿٢٥٥﴾ after the last word / ۝ medallion after it / off
+AYAH_MARKERS = ("label", "inline", "medallion", "none")
 BACKGROUND_KINDS = ("none", "color", "gradient", "image", "video", "builtin")
+LAYOUT_MODES = ("auto", "custom")
+ALIGNS = ("left", "center", "right")
+VALIGNS = ("top", "middle", "bottom")
 
 DEFAULT_TRANSLATION = "en.sahih"
+_MIN_BOX = 0.03  # smallest box side, as a fraction of the canvas
+
+
+@dataclass
+class Element:
+    """One text element: where it sits (custom layout) and how it looks.
+
+    ``x``/``y``/``w``/``h`` are the element's box as fractions of the canvas
+    (top-left origin); they are only used with ``layout_mode == "custom"``,
+    where text shrinks to fit inside its box -- so no ayah, however long, can
+    push one element into another.  ``size`` (px, authored for a 1080-px
+    short side) and ``color`` override the style-wide values; ``0`` / ``""``
+    inherit them.
+    """
+
+    x: float | None = None  # None: no box yet (only style overrides)
+    y: float | None = None
+    w: float | None = None
+    h: float | None = None
+    size: int = 0
+    color: str = ""
+    align: str = "center"
+    valign: str = "middle"
+
+    @property
+    def has_box(self) -> bool:
+        return None not in (self.x, self.y, self.w, self.h)
+
+    def validate(self) -> None:
+        if self.align not in ALIGNS:
+            raise ValueError(f"align must be one of {', '.join(ALIGNS)}")
+        if self.valign not in VALIGNS:
+            raise ValueError(f"valign must be one of {', '.join(VALIGNS)}")
+        if self.color:
+            hex_to_rgb(self.color)
+        self.size = max(0, int(self.size or 0))
+        if not self.has_box:
+            self.x = self.y = self.w = self.h = None
+            return
+        self.w = min(1.0, max(_MIN_BOX, float(self.w)))
+        self.h = min(1.0, max(_MIN_BOX, float(self.h)))
+        self.x = min(1.0 - self.w, max(0.0, float(self.x)))
+        self.y = min(1.0 - self.h, max(0.0, float(self.y)))
 
 
 @dataclass
@@ -90,6 +137,11 @@ class Style:
     fade_ms: int = 350
     # Background
     background: Background = field(default_factory=Background)
+    # Layout: "auto" stacks the elements at ``position``; "custom" places
+    # each element in its own box (``elements[key]``, dragged in the editor).
+    layout_mode: str = "auto"
+    group_translations: bool = False  # one box for all translations
+    elements: dict[str, Element] = field(default_factory=dict)
 
     # ---- (de)serialization --------------------------------------------
 
@@ -101,8 +153,16 @@ class Style:
         """Build a style, ignoring unknown keys and validating enums."""
         data = dict(data or {})
         bg = data.pop("background", None)
+        els = data.pop("elements", None) or {}
         known = {f.name for f in fields(cls)}
         style = cls(**{k: v for k, v in data.items() if k in known})
+        el_known = {f.name for f in fields(Element)}
+        style.elements = {
+            str(k): v
+            if isinstance(v, Element)
+            else Element(**{a: b for a, b in (v or {}).items() if a in el_known})
+            for k, v in els.items()
+        }
         if isinstance(bg, dict):
             bg_known = {f.name for f in fields(Background)}
             style.background = Background(
@@ -124,6 +184,15 @@ class Style:
             raise ValueError(
                 f"background kind must be one of {', '.join(BACKGROUND_KINDS)}"
             )
+        if self.layout_mode not in LAYOUT_MODES:
+            raise ValueError(f"layout_mode must be one of {', '.join(LAYOUT_MODES)}")
+        for el in self.elements.values():
+            el.validate()
+        self.arabic_size = max(12, int(self.arabic_size))
+        self.translation_size = max(10, int(self.translation_size))
+        self.outline_width = max(0, int(self.outline_width))
+        self.glow = max(0, int(self.glow))
+        self.fade_ms = max(0, int(self.fade_ms))
         if isinstance(self.translations, str):
             self.translations = [
                 t.strip() for t in self.translations.split(",") if t.strip()
@@ -148,6 +217,26 @@ class Style:
     def output_ext(self) -> str:
         """Default container: alpha ``.mov`` without background, else ``.mp4``."""
         return ".mp4" if self.background.enabled else ".mov"
+
+    def element_keys(self) -> list[str]:
+        """The visible text elements, top to bottom in the auto layout.
+
+        ``header``, ``number`` (the "2:255" label), ``arabic``, then either
+        ``translations`` (grouped) or one ``tr:<edition>`` per translation.
+        """
+        keys = []
+        if self.surah_header:
+            keys.append("header")
+        if self.ayah_marker == "label":
+            keys.append("number")
+        keys.append("arabic")
+        eds = translation_editions(self)
+        if eds:
+            if self.group_translations:
+                keys.append("translations")
+            else:
+                keys += [f"tr:{e}" for e in eds]
+        return keys
 
 
 def parse_background(spec: str) -> Background:
@@ -201,12 +290,30 @@ def save_style(style: Style, path: str) -> str:
 def to_render_options(style: Style):
     """The renderer's options for *style* (fonts resolved to files)."""
     from qvp.overlay.fonts import resolve_font
-    from qvp.overlay.render import RenderOptions
+    from qvp.overlay.render import ElementSpec, RenderOptions
 
     width, height = style.size
     # Sizes are authored for a 1080-px short side; narrow canvases (9:16)
     # wrap more instead of shrinking the type.
-    block_h = {"center": 0.9, "lower": 0.42, "top": 0.42}[style.position]
+    block_h = {"center": 0.9, "lower": 0.5, "top": 0.5}[style.position]
+    specs = []
+    defaults = default_elements(style) if style.layout_mode == "custom" else {}
+    for key in style.element_keys():
+        el = style.elements.get(key) or Element()
+        box = None
+        if style.layout_mode == "custom":
+            src = el if el.has_box else defaults.get(key, Element(0.07, 0.1, 0.86, 0.3))
+            box = (src.x, src.y, src.w, src.h)
+        specs.append(
+            ElementSpec(
+                key=key,
+                box=box,
+                size=int(el.size),
+                color=hex_to_rgb(el.color) if el.color else None,
+                align=el.align,
+                valign=el.valign,
+            )
+        )
     return RenderOptions(
         width=width,
         height=height,
@@ -222,7 +329,8 @@ def to_render_options(style: Style):
         fade_ms=int(style.fade_ms),
         position=style.position,
         max_block_height=block_h,
-        max_arabic_lines=4 if style.position == "center" else 3,
+        elements=tuple(specs),
+        medallion_marker=style.ayah_marker == "medallion",
         outline_width=int(style.outline_width),
         outline_color=hex_to_rgb(style.outline_color),
         glow=int(style.glow),
@@ -234,6 +342,39 @@ def to_render_options(style: Style):
         surah_header=bool(style.surah_header),
         inline_ayah_marker=style.ayah_marker == "inline",
     )
+
+
+def default_elements(style: Style) -> dict[str, Element]:
+    """Boxes approximating the auto layout, for switching to custom layout.
+
+    The editor refines this from the real rendered layout of the longest
+    preview ayah; this is the fallback (and the box for an element that was
+    added after the layout became custom).
+    """
+    top, bottom = {"center": (0.06, 0.94), "top": (0.05, 0.55), "lower": (0.45, 0.95)}[
+        style.position
+    ]
+    keys = style.element_keys()
+    weights = {"header": 0.09, "number": 0.06, "arabic": 0.5}
+    tr_keys = [k for k in keys if k == "translations" or k.startswith("tr:")]
+    if not tr_keys:
+        weights["arabic"] = 0.85
+    for k in tr_keys:
+        weights[k] = 0.35 / len(tr_keys)
+    total = sum(weights[k] for k in keys)
+    out, y = {}, top
+    for k in keys:
+        h = (bottom - top) * weights[k] / total
+        valign = (
+            "bottom"
+            if k in ("header", "number")
+            else "top"
+            if k in tr_keys
+            else "middle"
+        )
+        out[k] = Element(x=0.07, y=round(y, 4), w=0.86, h=round(h, 4), valign=valign)
+        y += h
+    return out
 
 
 def translation_editions(style: Style) -> list[str]:

@@ -106,10 +106,26 @@ layer; ffmpeg composites it over the background in one filter graph.
 Fonts: `fonts.py` catalog of OFL fonts downloaded on demand + custom
 TTF/OTF; non-Latin translation lines get a matching Noto font. Stock media:
 `stock.py` (Pexels / Pixabay, needs `PEXELS_API_KEY` / `PIXABAY_API_KEY`).
-Named styles: `style_presets.py` (`~/.qvp/style_presets.json`). Browser
-editor: `style_editor.py` (`--style-edit`), live server-rendered preview
-using the same renderer and filter chain as the encode. The chosen style is
-saved as `<out-dir>/style.json`.
+Named styles: `style_presets.py` (`~/.qvp/style_presets.json`).
+
+**Layout = elements.** The text layer is made of elements — `header`,
+`number` (2:255 label), `arabic`, and `tr:<edition>` per translation (or one
+`translations` group). `layout_mode="auto"` stacks them at `position`
+(long ayahs shrink; translations never below a legible floor).
+`layout_mode="custom"` gives each element a box (`Style.elements[key]`,
+canvas fractions) and the text shrinks to fit its box, so no ayah can push
+one element into another. Per-element size/colour/align overrides work in
+both modes. Ayah marker: `label` / `inline` ﴿٢٥٥﴾ / `medallion` ۝ / `none`.
+
+**Style editor** (`style_editor.py` + `editor_static/`, `--style-edit`):
+canvas-first single-page app. Each element is rendered server-side as its
+own PNG (`/api/render`, same renderer as the encode) and composited in the
+browser, so drag / resize / snap / arrow-nudge are instant; the first drag
+converts auto → custom using boxes from the longest sample ayah
+(`custom_layout`). `/api/check` reports elements that overflow on any
+sample. Templates, background (built-in, upload, stock), text, effects and
+canvas tabs; undo/redo; animated guided tour (`tour.js`, first open + `?`).
+The chosen style is saved as `<out-dir>/style.json`.
 
 **Output is a trimmed montage:** the overlay's length equals total recitation
 time; `cuts.json` lists the original-timeline in/out of each kept run so you
