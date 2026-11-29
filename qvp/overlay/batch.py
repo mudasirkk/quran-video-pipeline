@@ -92,7 +92,7 @@ def plan_batch(
     audio_paths: list[str], out_dir: str, fmt: str = "mov"
 ) -> list[BatchItem]:
     """Lay out per-recording output dirs + overlay paths, with unique slugs."""
-    ext = ".webm" if fmt == "webm" else ".mov"
+    ext = {"webm": ".webm", "mp4": ".mp4"}.get(fmt, ".mov")
     used: set[str] = set()
     items: list[BatchItem] = []
     for p in audio_paths:
@@ -117,6 +117,7 @@ def run_batch(
     do_encode: bool = True,
     config: dict | None = None,
     target_lufs: float | None = TARGET_LUFS,
+    style=None,
     on_item_start: Callable[[BatchItem, int, int], None] | None = None,
     on_item_done: Callable[[BatchItem, int, int], None] | None = None,
 ) -> list[BatchItem]:
@@ -125,9 +126,10 @@ def run_batch(
     Args:
         audio_paths: input recordings (already expanded — see ``expand_inputs``).
         out_dir: batch root; each recording lands in ``out_dir/<slug>/``.
-        fps / opts / do_encode / config / target_lufs: forwarded to
+        fps / opts / do_encode / config / target_lufs / style: forwarded to
             ``run_overlay``.
-        fmt: ``"mov"`` (ProRes 4444) or ``"webm"`` (VP9) — sets the overlay ext.
+        fmt: ``"mov"`` (ProRes 4444), ``"webm"`` (VP9) or ``"mp4"`` (with a
+            background) — sets the output extension.
         on_item_start / on_item_done: callbacks ``(item, index, total)`` invoked
             as each recording begins and finalizes (the basis for streaming
             results "as they finalize").
@@ -152,6 +154,7 @@ def run_batch(
                 do_encode=do_encode,
                 config=config,
                 target_lufs=target_lufs,
+                style=style,
             )
             item.status = "done"
         except Exception as exc:  # one bad recording must not abort the batch

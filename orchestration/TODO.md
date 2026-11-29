@@ -1,9 +1,11 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
-Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
-Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /
-multi-checkpoint pipeline has been removed; the codebase is now just the
-`qvp/overlay/` pipeline plus the reused transcription + Quran-data layers.
+## Visual customization  ✅ done (branch `feature/visual-styles`)
+- [x] Style model + presets, translations (any edition), font catalog,
+      HarfBuzz/FreeType text engine, styled renderer, backgrounds + ffmpeg
+      composite, stock search, browser style editor, CLI/batch wiring, tests
+- [ ] Stock search verified only against mocked APIs (no Pexels/Pixabay key
+      on the dev machine) — try it once with a real key
 
 ## CI — GitHub Actions  ✅ done
 - [x] `.github/workflows/ci.yml`: ruff lint + format check, pytest on py3.11/3.12
