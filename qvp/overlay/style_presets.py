@@ -36,7 +36,7 @@ BUILTIN_STYLES: dict[str, dict] = {
     ).to_dict(),
     "Masjid gold": Style.from_dict(
         {
-            "background": {"kind": "builtin", "value": "geometric", "dim": 0.35},
+            "background": {"kind": "builtin", "value": "geometric", "dim": 0.5},
             "arabic_color": "#f3dfa2",
             "translation_color": "#f1ead8",
             "outline_width": 2,

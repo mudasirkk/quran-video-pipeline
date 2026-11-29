@@ -28,6 +28,7 @@ from qvp.overlay.montage import (
 )
 from qvp.overlay.render import RenderOptions
 from qvp.overlay.spans import AyahSpan, RecitationRun, build_edl
+from qvp.overlay.style import Style, to_render_options, translation_editions
 
 
 def _save(path: str, data) -> None:
@@ -130,18 +131,30 @@ def run_detect(
 # ---- Stage 2: render --------------------------------------------------
 
 
-def _translations(runs: list[RecitationRun]) -> dict[str, str]:
-    """English (Sahih International) for every ayah in the montage."""
-    from qvp.quran.api import get_english
+def _translations(
+    runs: list[RecitationRun], editions: list[str] | None = None
+) -> dict[str, tuple[str, ...]]:
+    """Translation lines for every ayah in the montage, per edition in order.
 
-    out: dict[str, str] = {}
+    Defaults to English (Sahih International).  Any alquran.cloud edition
+    works (``ur.jalandhry``, ``en.transliteration`` ...); each is fetched
+    once and cached.
+    """
+    from qvp.quran.translations import get_translation
+
+    editions = ["en.sahih"] if editions is None else list(editions)
+    out: dict[str, tuple[str, ...]] = {}
     for run in runs:
         for span in run.spans:
-            if span.ref not in out:
+            if span.ref in out:
+                continue
+            lines = []
+            for ed in editions:
                 try:
-                    out[span.ref] = get_english(span.surah, span.ayah) or ""
+                    lines.append(get_translation(ed, span.surah, span.ayah) or "")
                 except Exception:
-                    out[span.ref] = ""
+                    lines.append("")
+            out[span.ref] = tuple(t for t in lines if t)
     return out
 
 
@@ -165,12 +178,22 @@ def run_render(
     opts: RenderOptions | None = None,
     audio_path: str | None = None,
     target_lufs: float | None = TARGET_LUFS,
+    style: Style | None = None,
 ) -> dict:
-    """Render + encode the alpha overlay from the detected/reviewed runs.
+    """Render + encode the video from the detected/reviewed runs.
 
     Reads ``spans.json`` (post-review), cuts the recitation audio to match,
     and encodes the montage. Returns a summary with the ``overlay`` path.
+    A *style* (see :mod:`qvp.overlay.style`) sets fonts, layout,
+    translations and background; without one the classic transparent
+    overlay is produced (``opts`` still honoured).
     """
+    editions = None
+    background = None
+    if style is not None:
+        opts = to_render_options(style)
+        editions = translation_editions(style)
+        background = style.background if style.background.enabled else None
     opts = opts or RenderOptions()
     runs = runs_for_render(out_dir)
     if not runs:
@@ -193,7 +216,7 @@ def run_render(
             )
             rec_audio = None
 
-    translations = _translations(runs) if opts.show_translation else {}
+    translations = _translations(runs, editions) if opts.show_translation else {}
     encode_overlay(
         runs,
         out_path,
@@ -201,6 +224,7 @@ def run_render(
         opts=opts,
         audio_path=rec_audio,
         translations=translations,
+        background=background,
     )
     return {"overlay": out_path, "n_runs": len(runs)}
 
@@ -219,6 +243,7 @@ def run_overlay(
     do_encode: bool = True,
     config: dict | None = None,
     target_lufs: float | None = TARGET_LUFS,
+    style: Style | None = None,
 ) -> dict:
     """Run detect then render in one pass (the local one-command flow).
 
@@ -232,6 +257,7 @@ def run_overlay(
         do_encode: when False, stop after detection (no ffmpeg).
         config: optional pipeline config passed to the transcriber.
         target_lufs: montage audio loudness (LUFS); ``None`` keeps the source level.
+        style: visual style (fonts, translations, background ...).
 
     Returns:
         A summary dict with checkpoint paths, counts, and the overlay path.
@@ -252,6 +278,7 @@ def run_overlay(
         opts=opts,
         audio_path=audio_path,
         target_lufs=target_lufs,
+        style=style,
     )
     summary["overlay"] = rendered["overlay"]
     return summary

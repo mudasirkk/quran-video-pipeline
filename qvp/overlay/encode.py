@@ -1,11 +1,15 @@
-"""Alpha-video encoding and montage assembly.
+"""Video encoding and montage assembly.
 
 Streams RGBA frames straight into ffmpeg (no frame folders on disk) and
-muxes the recitation audio, producing a true-alpha overlay.  Two codecs:
+muxes the recitation audio.  Without a background the result is a
+true-alpha overlay:
 
 * **ProRes 4444** (``.mov``, ``yuva444p10le``) — Premiere / FCP / DaVinci /
   CapCut.  The recommended default.
 * **VP9 alpha** (``.webm``, ``yuva420p``) — web / lightweight.
+
+With a background (see :mod:`qvp.overlay.backgrounds`) ffmpeg composites
+the text over it and writes an ordinary **H.264** ``.mp4``.
 
 The montage cuts on :class:`RecitationRun` objects, so only recited
 portions appear and continuous recitation is never chopped mid-flow.
@@ -37,6 +41,23 @@ CODECS = {
 }
 
 
+OPAQUE_CODECS = {
+    "mp4": [
+        "-c:v",
+        "libx264",
+        "-crf",
+        "18",
+        "-preset",
+        "medium",
+        "-movflags",
+        "+faststart",
+    ],
+    "mov": ["-c:v", "libx264", "-crf", "18", "-preset", "medium"],
+    "mkv": ["-c:v", "libx264", "-crf", "18", "-preset", "medium"],
+    "webm": ["-c:v", "libvpx-vp9", "-crf", "30", "-b:v", "0"],
+}
+
+
 def build_ffmpeg_cmd(
     out_path: str,
     width: int,
@@ -45,6 +66,7 @@ def build_ffmpeg_cmd(
     audio_path: str | None = None,
     *,
     ffmpeg: str = "ffmpeg",
+    background=None,
 ) -> list[str]:
     """Build the ffmpeg command that reads raw RGBA frames from stdin.
 
@@ -58,6 +80,15 @@ def build_ffmpeg_cmd(
         The argv list (frames are fed via stdin as ``-pix_fmt rgba``).
     """
     ext = os.path.splitext(out_path)[1].lstrip(".").lower()
+    if background is not None and background.enabled:
+        return _background_cmd(
+            out_path, ext, width, height, fps, audio_path, ffmpeg, background
+        )
+    if ext == "mp4":
+        raise ValueError(
+            "An .mp4 has no transparency: choose a background, or write a "
+            ".mov / .webm overlay."
+        )
     if ext not in CODECS:
         raise ValueError(
             f"Unsupported alpha container '.{ext}'. Use one of: "
@@ -85,6 +116,39 @@ def build_ffmpeg_cmd(
     return cmd
 
 
+def _background_cmd(out_path, ext, width, height, fps, audio_path, ffmpeg, background):
+    from qvp.overlay.backgrounds import composite_filter, input_args
+
+    if ext not in OPAQUE_CODECS:
+        raise ValueError(
+            f"Unsupported container '.{ext}' for a video with a background. "
+            "Use .mp4 (recommended), .mov, .mkv or .webm."
+        )
+    cmd = [
+        ffmpeg,
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgba",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+        *input_args(background, width, height, fps),
+    ]
+    if audio_path:
+        cmd += ["-i", audio_path]
+    cmd += ["-filter_complex", composite_filter(background, width, height, fps)]
+    cmd += ["-map", "[v]"]
+    if audio_path:
+        cmd += ["-map", "2:a", "-c:a", "aac", "-b:a", "192k", "-shortest"]
+    cmd += OPAQUE_CODECS[ext] + ["-pix_fmt", "yuv420p", out_path]
+    return cmd
+
+
 # ---- Frame generation for a montage -----------------------------------
 
 
@@ -92,7 +156,7 @@ def iter_run_frames(
     run: RecitationRun,
     fps: int,
     opts: RenderOptions,
-    translations: dict[str, str] | None = None,
+    translations: dict | None = None,
 ):
     """Yield RGBA frame bytes for one run, time-collapsed to start at 0."""
     yield from iter_montage_frames([run], fps, opts, translations)
@@ -122,7 +186,7 @@ def iter_montage_frames(
     runs: list[RecitationRun],
     fps: int,
     opts: RenderOptions,
-    translations: dict[str, str] | None = None,
+    translations: dict | None = None,
 ):
     """Yield RGBA frame bytes for the whole montage (all runs, in order)."""
     translations = translations or {}
@@ -170,10 +234,11 @@ def encode_overlay(
     fps: int = 30,
     opts: RenderOptions | None = None,
     audio_path: str | None = None,
-    translations: dict[str, str] | None = None,
+    translations: dict | None = None,
     ffmpeg: str = "ffmpeg",
+    background=None,
 ) -> str:
-    """Render all runs and encode a single alpha overlay file.
+    """Render all runs and encode the video (alpha overlay, or over a background).
 
     Frames are streamed to ffmpeg's stdin; nothing hits disk except the
     output.  ``audio_path`` should already be the *trimmed* recitation audio
@@ -184,7 +249,13 @@ def encode_overlay(
     opts = opts or RenderOptions()
     check_ffmpeg(ffmpeg)
     cmd = build_ffmpeg_cmd(
-        out_path, opts.width, opts.height, fps, audio_path, ffmpeg=ffmpeg
+        out_path,
+        opts.width,
+        opts.height,
+        fps,
+        audio_path,
+        ffmpeg=ffmpeg,
+        background=background,
     )
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     assert proc.stdin is not None
