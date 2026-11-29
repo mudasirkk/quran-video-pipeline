@@ -1,58 +1,11 @@
 # Active TODO Items — Transparent Ayah Overlay Rebuild
 
-## Visual customization (PLAN — awaiting approval)
-Branch `feature/visual-styles`. User choices: browser style editor + named
-presets; stock backgrounds = generated built-ins **and** Pexels/Pixabay search
-(API key); background → MP4 (H.264), no background → transparent overlay as
-today; extras: layout/aspect, text styling, surah/ayah labels, multiple
-translations. Transparent stays the default, so the "true alpha only"
-convention becomes "transparent by default, background opt-in".
-
-Design: Python renders only the text layer (RGBA, as now); ffmpeg composites
-it over the background in one filter graph (image / looped video / generated
-clip, scaled-to-cover, dim, blur, slow zoom). Fast, and the alpha path is
-untouched.
-
-1. [ ] `qvp/overlay/style.py` — `Style` dataclass (JSON): canvas/aspect
-       (16:9, 9:16, 1:1, 4:5), position (center / lower third / top),
-       Arabic font/size/color, outline/shadow/glow, text panel (color,
-       opacity, radius), labels (surah header, ayah marker ۝ / ﴿٢٥٥﴾ /
-       "2:255" / off), translations list, background spec, fade. Load/save;
-       `RenderOptions` derives from it (old options keep working).
-2. [ ] Translations — `qvp/quran/translations.py`: list alquran.cloud
-       editions (cached), fetch + cache any edition, `get_translation(ed,
-       s, a)`; 1–2 translations + optional transliteration; RTL
-       translations (Urdu, Persian) shaped like the Arabic.
-3. [ ] Fonts — `qvp/overlay/fonts.py`: catalog of OFL fonts downloaded on
-       demand (Amiri, Amiri Quran, Scheherazade New, Noto Naskh, Noto Kufi,
-       Reem Kufi, Lateef, Noto Nastaliq Urdu, Inter, Noto Sans/Serif) +
-       custom TTF/OTF by path or upload.
-4. [ ] Renderer — positions, panel, outline/glow, header + ayah marker,
-       stacked translations, any aspect ratio; layer caching kept.
-5. [ ] Backgrounds — `qvp/overlay/backgrounds.py`: solid, gradient,
-       user image/video, generated built-ins (night sky, drifting gradient,
-       geometric Islamic pattern, soft light) pre-rendered once as seamless
-       loops into a cache; ffmpeg filter graph + H.264 MP4 in `encode.py`.
-6. [ ] Stock search — `qvp/overlay/stock.py`: Pexels + Pixabay photo/video
-       search with `PEXELS_API_KEY` / `PIXABAY_API_KEY`; download to
-       `backgrounds/` with a license/attribution sidecar.
-7. [ ] Style presets — named styles store (mirrors `qvp/audio/presets.py`)
-       + built-ins (Transparent overlay, Night sky, Masjid gold, Reels 9:16).
-8. [ ] Style editor — `qvp/overlay/style_editor.py` Flask page (like the
-       audio editor): controls + live server-rendered preview of a real
-       ayah from the run over the chosen background, font/background
-       upload, stock search, presets, Finish → `style.json`.
-9. [ ] CLI — `--style FILE`, `--style-preset NAME`, `--style-edit`,
-       shortcuts `--background`, `--translation ed[,ed]`, `--aspect`,
-       `--font`; `.mp4` output when a background is set; batch support.
-10. [ ] Tests (style round-trip, translations, fonts, renderer layouts,
-       ffmpeg command, presets, editor endpoints, stock client mocked) +
-       ruff; real render of Region-2 in two styles; docs (CLAUDE.md).
-
-Plan: `docs/prayer-overlay-redesign-plan.html` (approved).
-Building on branch `claude/overlay-rebuild`. The legacy 5-stage / themed /
-multi-checkpoint pipeline has been removed; the codebase is now just the
-`qvp/overlay/` pipeline plus the reused transcription + Quran-data layers.
+## Visual customization  ✅ done (branch `feature/visual-styles`)
+- [x] Style model + presets, translations (any edition), font catalog,
+      HarfBuzz/FreeType text engine, styled renderer, backgrounds + ffmpeg
+      composite, stock search, browser style editor, CLI/batch wiring, tests
+- [ ] Stock search verified only against mocked APIs (no Pexels/Pixabay key
+      on the dev machine) — try it once with a real key
 
 ## CI — GitHub Actions  ✅ done
 - [x] `.github/workflows/ci.yml`: ruff lint + format check, pytest on py3.11/3.12

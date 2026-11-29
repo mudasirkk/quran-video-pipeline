@@ -264,6 +264,24 @@ def _is_numeric(word: str) -> bool:
     )
 
 
+@lru_cache(maxsize=65536)
+def _drawable(word: str, font: str) -> str:
+    """*word* minus marks the font has no glyph for.
+
+    Display fonts (Reem Kufi, Aref Ruqaa ...) lack some Uthmani signs
+    (small high meem, waqf marks); dropping them beats drawing boxes.
+    """
+    from qvp.overlay.textshape import sized_font
+
+    ft = sized_font(font, 16).ft
+    return "".join(
+        c
+        for c in word
+        if ft.get_char_index(ord(c))
+        or not (unicodedata.category(c) == "Mn" or 0x06D6 <= ord(c) <= 0x06ED)
+    )
+
+
 def _shape_word(word: str, font: str, size: int) -> Shaped:
     # HarfBuzz does no bidi: keep digit runs left-to-right inside RTL text.
     return shape(word, font, size, "ltr" if _is_numeric(word) else None)
@@ -369,7 +387,10 @@ def _layout_block(span, translations, opts: RenderOptions, scale: float) -> _Blo
         label = shape(f"{span.surah}:{span.ayah}", _latin_font(opts), tr_size, "ltr")
         block.add(_make_line([label], 0, int(tr_size * 1.6), "label", rtl=False))
 
-    words = [_shape_word(w, ar_font, ar_size) for w in display_words(span)]
+    words = [
+        _shape_word(_drawable(w, ar_font), ar_font, ar_size)
+        for w in display_words(span)
+    ]
     if opts.inline_ayah_marker:
         words.append(_ayah_marker(span.ayah, ar_font, ar_size))
     gap = max(8.0, ar_size / 4)

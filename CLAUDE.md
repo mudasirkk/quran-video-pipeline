@@ -28,6 +28,12 @@ python -m qvp.overlay.cli prayer.m4a --loudness -14     # montage audio LUFS (de
 python -m qvp.overlay.cli prayer.m4a --audio-edit       # clean up audio in browser first (replaces Audacity)
 python -m qvp.overlay.cli --word-stream output/word_stream.json --no-encode  # re-run detection only
 
+# Visual styles (fonts, translations, layout, backgrounds) — background → .mp4
+python -m qvp.overlay.cli prayer.m4a --style-edit                 # browser style editor, live preview
+python -m qvp.overlay.cli prayer.m4a --style-preset "Night sky"   # or --style style.json
+python -m qvp.overlay.cli prayer.m4a --background builtin:geometric --translation en.sahih,ur.jalandhry --aspect 9:16
+python -m qvp.overlay.cli --list-styles                            # presets, built-in backgrounds, fonts
+
 # Batch: 2+ recordings (or a folder) → one overlay each, sequential,
 # isolated in output/<slug>/, streamed as each finalizes (qvp/overlay/batch.py)
 python -m qvp.overlay.cli night1.m4a night2.m4a --out-dir output
@@ -43,7 +49,7 @@ pytest tests/test_overlay_aligner.py -v        # the accuracy core
 One linear pipeline lives in `qvp/overlay/`:
 
 ```
-transcribe → align to Quran corpus → merge recitation runs → render RGBA → encode alpha montage
+transcribe → align to Quran corpus → merge recitation runs → render RGBA → encode montage (alpha, or over a background)
 ```
 
 | Step | Module | Output |
@@ -51,8 +57,8 @@ transcribe → align to Quran corpus → merge recitation runs → render RGBA �
 | Transcribe full audio (Whisper) | `qvp/transcribe/full_transcriber.py` (subprocess worker + `model_loader.py`; `chunking.py` cuts the audio at pauses into ≤20 s clips decoded in batch) | `word_stream.json` |
 | **Locate recitation** (accuracy core) | `qvp/overlay/aligner.py` + `corpus.py` + `dhikr.py` | `AyahSpan`s |
 | Merge spans → runs, derive rakats, cut audio | `qvp/overlay/montage.py` | `RecitationRun`s, `cuts.json` |
-| Render transparent frames | `qvp/overlay/render.py` | RGBA frames (piped) |
-| Encode alpha video | `qvp/overlay/encode.py` | `overlay.mov` / `.webm` |
+| Render text layer | `qvp/overlay/render.py` (HarfBuzz/FreeType via `textshape.py`; styled by `style.py`) | RGBA frames (piped) |
+| Encode video | `qvp/overlay/encode.py` (+ `backgrounds.py` ffmpeg composite) | `overlay.mov` / `.webm`, or `.mp4` with a background |
 | Orchestrate + CLI | `qvp/overlay/pipeline.py`, `cli.py` | `spans.json`, `runs.json`, `cuts.json`, overlay |
 | Batch many recordings | `qvp/overlay/batch.py` | one overlay per recording under `output/<slug>/` |
 
@@ -90,6 +96,21 @@ dropped — that *is* the skip-non-recitation behaviour.
   account-ready). `cli.py --audio-edit` runs it, then cleans the full file
   before transcription so the cleaned audio also feeds the montage.
 
+**Visual styles:** a `Style` (`style.py`, JSON) describes aspect (16:9 / 9:16 /
+1:1 / 4:5), text position, fonts, colours, outline/shadow/glow, a panel,
+surah header / ayah marker, translations (any alquran.cloud edition via
+`qvp/quran/translations.py`, plus transliteration) and a background
+(`none` = transparent overlay, colour, gradient, image, looping video, or a
+generated built-in from `backgrounds.py`). Python renders only the text
+layer; ffmpeg composites it over the background in one filter graph.
+Fonts: `fonts.py` catalog of OFL fonts downloaded on demand + custom
+TTF/OTF; non-Latin translation lines get a matching Noto font. Stock media:
+`stock.py` (Pexels / Pixabay, needs `PEXELS_API_KEY` / `PIXABAY_API_KEY`).
+Named styles: `style_presets.py` (`~/.qvp/style_presets.json`). Browser
+editor: `style_editor.py` (`--style-edit`), live server-rendered preview
+using the same renderer and filter chain as the encode. The chosen style is
+saved as `<out-dir>/style.json`.
+
 **Output is a trimmed montage:** the overlay's length equals total recitation
 time; `cuts.json` lists the original-timeline in/out of each kept run so you
 can re-trim your own footage to match.
@@ -100,20 +121,25 @@ can re-trim your own footage to match.
 - Arabic normalization via `qvp/quran/text_utils.py::normalize_arabic`.
 - Confidence scores on spans (matched/canonical words) drive review flagging.
 - Lazy imports for heavy deps (Whisper, pydub, ffmpeg) so the core imports cheap.
-- True alpha only — no themes/backgrounds. Frames are RGBA, transparent except text.
+- Transparent by default: frames are RGBA, transparent except text; a
+  background is opt-in (style) and switches the output to `.mp4`.
+- Text goes through `textshape.py` (HarfBuzz + FreeType masks), never
+  Pillow's `draw.text` — Pillow here has no libraqm.
 
 ## Tech stack
 
-faster-whisper (Tarteel models) · pyquran · Pillow + arabic-reshaper /
-python-bidi (`qvp/overlay/arabic_text.py` places each haraka on its letter —
-Pillow here has no libraqm; display text is Uthmani from the local
-alquran.cloud cache) · ffmpeg (ProRes 4444 / VP9 alpha) · pydub. Free by default;
+faster-whisper (Tarteel models) · pyquran · Pillow + uharfbuzz + freetype-py
+(`qvp/overlay/textshape.py`: real OpenType shaping for any font and
+script; display text is Uthmani from the local alquran.cloud cache via
+`arabic_text.py`) · ffmpeg (ProRes 4444 / VP9 alpha, H.264 with
+backgrounds) · pydub. Free by default;
 runs locally on Mac/GPU/CPU or on a free Colab GPU. No cloud APIs required.
 
 ## Status / roadmap
 
 Built: accuracy core, alpha render + encode, montage, CLI, review screen
-(Phases 0–3). Validated end-to-end on a real 85-min Taraweeh recording
+(Phases 0–3), visual styles (fonts, translations, layouts, backgrounds,
+style editor + presets). Validated end-to-end on a real 85-min Taraweeh recording
 (11 rakats, Al-Baqarah 2:1–2:141 + Al-Fil): every recited ayah found; du'a
 quotations of Quran flagged `drop` by `montage.flag_quotations`; rakats
 numbered from each Al-Fatiha (`montage.starts_rakat`, Basmala optional).

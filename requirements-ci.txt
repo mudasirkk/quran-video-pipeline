@@ -7,8 +7,8 @@
 pyquran            # builds the alignment corpus + backs the quran data tests
 Pillow>=10.0       # RGBA frame rendering
 requests           # imported transitively by qvp.quran
-arabic-reshaper    # exercise the real Arabic shaping path in render tests
-python-bidi
+uharfbuzz          # real text shaping + rasterization in render tests
+freetype-py
 flask              # review-screen + audio-editor endpoint tests (Flask test client)
 
 # Audio cleanup / editor tests (real DSP on synthetic WAVs — no ffmpeg/Whisper).
