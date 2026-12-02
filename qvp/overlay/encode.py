@@ -413,7 +413,10 @@ def _feed(cmd: list[str], frames) -> None:
 
 
 def join_parts(
-    parts: list[str], out_path: str, audio_path: str | None, ffmpeg: str
+    parts: list[str],
+    out_path: str,
+    audio_path: str | None = None,
+    ffmpeg: str = "ffmpeg",
 ) -> None:
     """Concatenate encoded parts (stream copy) and mux the audio."""
     listing = os.path.join(os.path.dirname(parts[0]), "parts.txt")

@@ -170,6 +170,57 @@ def runs_for_render(out_dir: str) -> list[RecitationRun]:
     return build_runs(spans)
 
 
+def render_inputs(
+    out_dir: str, *, opts: RenderOptions | None = None, style: Style | None = None
+) -> dict:
+    """What a render draws: ``runs``, ``opts``, ``translations``, ``background``.
+
+    Deterministic from the project folder, so machines rendering different
+    parts of one video (see :func:`qvp.overlay.encode.encode_part`) agree.
+    """
+    editions = None
+    background = None
+    if style is not None:
+        opts = to_render_options(style)
+        editions = translation_editions(style)
+        background = style.background if style.background.enabled else None
+    opts = opts or RenderOptions()
+    runs = runs_for_render(out_dir)
+    translations = (
+        _translations(runs, editions) if runs and opts.show_translation else {}
+    )
+    return {
+        "runs": runs,
+        "opts": opts,
+        "translations": translations,
+        "background": background,
+    }
+
+
+def recitation_audio(
+    out_dir: str,
+    runs: list,
+    audio_path: str | None = None,
+    target_lufs: float | None = TARGET_LUFS,
+) -> str | None:
+    """Cut the recitation audio to the montage (WAV in ``out_dir``), or None."""
+    source = _source_audio(out_dir, audio_path)
+    if not source:
+        return None
+    # WAV: sample-exact, so the track lines up with the frames; the encoder
+    # compresses it inside the video file.
+    rec_audio = os.path.join(out_dir, "recitation_audio.wav")
+    try:
+        cut_audio_montage(source, runs, rec_audio, target_lufs=target_lufs)
+    except Exception as exc:
+        print(
+            f"  WARNING: could not cut the recitation audio ({exc}); "
+            "the overlay will be silent."
+        )
+        return None
+    return rec_audio
+
+
 def run_render(
     out_dir: str,
     out_path: str = "overlay.mov",
@@ -189,43 +240,22 @@ def run_render(
     translations and background; without one the classic transparent
     overlay is produced (``opts`` still honoured).
     """
-    editions = None
-    background = None
-    if style is not None:
-        opts = to_render_options(style)
-        editions = translation_editions(style)
-        background = style.background if style.background.enabled else None
-    opts = opts or RenderOptions()
-    runs = runs_for_render(out_dir)
+    inp = render_inputs(out_dir, opts=opts, style=style)
+    runs = inp["runs"]
     if not runs:
         return {"overlay": None, "n_runs": 0}
 
     from qvp.overlay.encode import encode_overlay
 
-    source = _source_audio(out_dir, audio_path)
-    rec_audio = None
-    if source:
-        # WAV: sample-exact, so the track lines up with the frames; the
-        # encoder compresses it to AAC inside the overlay file.
-        rec_audio = os.path.join(out_dir, "recitation_audio.wav")
-        try:
-            cut_audio_montage(source, runs, rec_audio, target_lufs=target_lufs)
-        except Exception as exc:
-            print(
-                f"  WARNING: could not cut the recitation audio ({exc}); "
-                "the overlay will be silent."
-            )
-            rec_audio = None
-
-    translations = _translations(runs, editions) if opts.show_translation else {}
+    rec_audio = recitation_audio(out_dir, runs, audio_path, target_lufs)
     encode_overlay(
         runs,
         out_path,
         fps=fps,
-        opts=opts,
+        opts=inp["opts"],
         audio_path=rec_audio,
-        translations=translations,
-        background=background,
+        translations=inp["translations"],
+        background=inp["background"],
         workers=workers,
     )
     return {"overlay": out_path, "n_runs": len(runs)}
