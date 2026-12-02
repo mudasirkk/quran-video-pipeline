@@ -164,7 +164,17 @@ Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in Ja
     - [x] Found in testing: a transformers.js word with a 13 s end turned 1:6
           inside out. Engine now cuts such word ends and the overlap tidy-up
           never inverts a span (Python results unchanged)
-  - [ ] M3 Resume after reload, unsupported-browser checks, Safari / Firefox, low-end laptop
+  - [x] M3 Resume after reload, unsupported-browser checks, low-end speed
+    - [x] Words checkpointed every minute; after a reload choose the same file
+          (name + size checked) and it carries on (tested: resumed at 4:08, no
+          duplicate or out-of-order words at the join)
+    - [x] Capability check: WebAssembly, WebCodecs encode/decode, file saving,
+          an H.264 or VP9 encoder at the output size; notes for phones, 2-core
+          machines, low memory, Safari (one thread), Firefox (less tested)
+    - [x] Transparent WebM verified (alpha_mode=1, real alpha channel)
+    - [x] Low-end stand-in: 1 thread is 1.6x slower than 4 on a 5600X
+          (7 min in 136 s); a 2-core laptop needs about the recording's length
+    - [ ] Not tested here: real Safari / Firefox, a real low-end laptop
   - [ ] M4 Accounts + hosting (needs the user's Supabase / Cloudflare / Modal accounts)
 - [ ] 4f Cloud engine (paid): upload direct to R2, detect + parallel render on
       Modal, progress + email when ready, retention
