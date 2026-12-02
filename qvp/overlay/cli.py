@@ -205,6 +205,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--fps", type=int, default=30)
     p.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="parallel video encoders (default: by CPU count; 1 = single pass)",
+    )
+    p.add_argument(
         "--webm",
         action="store_true",
         help="shortcut: write a .webm (VP9 alpha) instead of .mov",
@@ -313,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
             audio_path=audio_path,
             target_lufs=lufs,
             style=style,
+            workers=args.workers,
         )
         summary["overlay"] = rendered["overlay"]
     else:
@@ -328,6 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             do_encode=not args.no_encode,
             target_lufs=lufs,
             style=style,
+            workers=args.workers,
         )
         summary.setdefault("overlay", None)
 
@@ -413,6 +421,7 @@ def _run_batch_cli(
         style=style,
         on_item_start=on_start,
         on_item_done=on_done,
+        workers=args.workers,
     )
 
     done = sum(1 for it in items if it.status == "done")

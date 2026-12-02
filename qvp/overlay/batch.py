@@ -120,6 +120,7 @@ def run_batch(
     style=None,
     on_item_start: Callable[[BatchItem, int, int], None] | None = None,
     on_item_done: Callable[[BatchItem, int, int], None] | None = None,
+    workers: int | None = None,
 ) -> list[BatchItem]:
     """Run the overlay pipeline over every recording, one at a time.
 
@@ -155,6 +156,7 @@ def run_batch(
                 config=config,
                 target_lufs=target_lufs,
                 style=style,
+                workers=workers,
             )
             item.status = "done"
         except Exception as exc:  # one bad recording must not abort the batch

@@ -195,3 +195,77 @@ def test_montage_audio_is_loudness_normalized(tmp_path):
     loud = pyln.Meter(sr).integrated_loudness(samples)
     assert abs(loud - -16.0) < 1.5
     assert np.abs(samples).max() < 0.95  # true-peak ceiling, no clipping
+
+
+def test_webm_audio_is_opus():
+    # WebM can't carry AAC: an overlay with sound must use Opus.
+    cmd = build_ffmpeg_cmd("overlay.webm", 1280, 720, 30, "audio.wav")
+    assert cmd[cmd.index("-c:a") + 1] == "libopus"
+    assert "aac" not in cmd
+
+
+def test_background_continues_across_parallel_parts(tmp_path):
+    from qvp.overlay.backgrounds import composite_filter, input_args
+    from qvp.overlay.style import Background
+
+    zoom = Background(kind="gradient", value="#000000,#202020", zoom=True)
+    assert "(on+300)" in composite_filter(zoom, 320, 180, 30, start_frame=300)
+    assert "(on+0)" in composite_filter(zoom, 320, 180, 30)
+    clip = tmp_path / "bg.mp4"
+    clip.write_bytes(b"")
+    vid = Background(kind="video", value=str(clip))
+    assert "-ss" not in input_args(vid, 320, 180, 30)
+    import qvp.overlay.backgrounds as bgs
+
+    orig = bgs.video_duration
+    bgs.video_duration = lambda path: 10.0
+    try:
+        args = input_args(vid, 320, 180, 30, start_frame=450)  # 15 s into a 10 s loop
+    finally:
+        bgs.video_duration = orig
+    assert args[args.index("-ss") + 1] == "5.000"
+
+
+def _montage_runs(n_runs=3, run_ms=50_000):
+    from qvp.overlay.spans import RecitationRun
+
+    runs = []
+    for i in range(n_runs):
+        a = i * 70_000
+        spans = [
+            _span(2, 3 * i + k + 1, a + k * run_ms // 3, a + (k + 1) * run_ms // 3)
+            for k in range(3)
+        ]
+        runs.append(RecitationRun(a, a + run_ms, spans))
+    return runs
+
+
+@pytest.mark.skipif(__import__("shutil").which("ffmpeg") is None, reason="needs ffmpeg")
+def test_parallel_encode_matches_single_pass(tmp_path):
+    import hashlib
+    import subprocess
+
+    from qvp.overlay.encode import encode_overlay, montage_frame_count
+
+    runs = _montage_runs()
+    opts = RenderOptions(width=320, height=180)
+    fps = 4  # 150 s at 4 fps: big enough for 2 parts, quick to encode
+    outs = {}
+    for w in (1, 2):
+        out = str(tmp_path / f"w{w}.mov")
+        encode_overlay(runs, out, fps=fps, opts=opts, workers=w)
+        md5 = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", out, "-f", "framemd5", "-"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        frames = [
+            ln.split(",")[-1].strip()
+            for ln in md5.splitlines()
+            if not ln.startswith("#")
+        ]
+        outs[w] = frames
+    assert len(outs[1]) == montage_frame_count(runs, fps)
+    assert outs[1] == outs[2]  # identical pictures, frame for frame
+    assert hashlib.md5("".join(outs[2]).encode()).hexdigest()

@@ -141,8 +141,14 @@ Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in Ja
       - Open: loudness normalisation in the browser, streaming audio decode
         (whole file is held in memory), resume after a reload, Safari / Firefox,
         a real low-end laptop, batching short clips for more speed
-- [ ] 4b Server render speed-up: draw each ayah / fade once instead of piping
-      every frame; layer endpoint for the browser; cloud render split per run
+- [x] 4b Render speed-up. Measured: drawing frames is not the cost (956 fps);
+      the encoders are. Transparent WebM: realtime VP9, 0.76x -> 4.07x realtime
+      (5.4x faster, same look). MP4 over a background: x264 veryfast, 3.06x ->
+      3.84x, SSIM 0.994. ProRes 4444 stays ~1.5x (one encoder already uses all
+      cores; 4 side by side was no faster). Montage can be encoded in parts with
+      the background carried across joins (`encode_part` / `join_parts`,
+      frame-identical to one pass) so a cloud render can spread over machines.
+      Fixed: `--webm` with audio never worked (AAC in WebM) -> Opus
 - [ ] 4c Outputs for editors: "editor pack" (transparent PNG per ayah + timeline
       file for Premiere / Resolve / Final Cut + SRT), MP4, WebM alpha
 - [ ] 4d+4e Free flow on the website (started 2026-12-02, user: "start building").

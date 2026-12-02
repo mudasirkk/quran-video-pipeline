@@ -179,6 +179,7 @@ def run_render(
     audio_path: str | None = None,
     target_lufs: float | None = TARGET_LUFS,
     style: Style | None = None,
+    workers: int | None = None,
 ) -> dict:
     """Render + encode the video from the detected/reviewed runs.
 
@@ -225,6 +226,7 @@ def run_render(
         audio_path=rec_audio,
         translations=translations,
         background=background,
+        workers=workers,
     )
     return {"overlay": out_path, "n_runs": len(runs)}
 
@@ -244,6 +246,7 @@ def run_overlay(
     config: dict | None = None,
     target_lufs: float | None = TARGET_LUFS,
     style: Style | None = None,
+    workers: int | None = None,
 ) -> dict:
     """Run detect then render in one pass (the local one-command flow).
 
@@ -258,6 +261,7 @@ def run_overlay(
         config: optional pipeline config passed to the transcriber.
         target_lufs: montage audio loudness (LUFS); ``None`` keeps the source level.
         style: visual style (fonts, translations, background ...).
+        workers: parallel encoders (default: by CPU count; 1 = single pass).
 
     Returns:
         A summary dict with checkpoint paths, counts, and the overlay path.
@@ -279,6 +283,7 @@ def run_overlay(
         audio_path=audio_path,
         target_lufs=target_lufs,
         style=style,
+        workers=workers,
     )
     summary["overlay"] = rendered["overlay"]
     return summary

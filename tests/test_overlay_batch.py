@@ -88,6 +88,7 @@ def _patch_run_overlay(monkeypatch, *, fail_substr="fail"):
         word_stream=None,
         target_lufs=None,
         style=None,
+        workers=None,
     ):
         order.append(out_dir)
         os.makedirs(out_dir, exist_ok=True)
