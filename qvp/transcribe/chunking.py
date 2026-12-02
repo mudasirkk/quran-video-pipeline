@@ -13,6 +13,8 @@ during sujood / breaks.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 SAMPLE_RATE = 16000
@@ -139,12 +141,17 @@ def plan_chunks(audio: np.ndarray, sr: int = SAMPLE_RATE) -> list[dict]:
                 continue
         chunks.append([s, e])
 
+    # Pad each clip, but never into its neighbour: overlapping clips make the
+    # clips longer than the audio, which faster-whisper rejects (a negative
+    # "removed by VAD" time) on recordings with almost no pauses.
     out = []
-    for s, e in chunks:
+    for i, (s, e) in enumerate(chunks):
+        lo = chunks[i - 1][1] if i else 0.0
+        hi = chunks[i + 1][0] if i + 1 < len(chunks) else total
         out.append(
             {
-                "start": round(max(0.0, s - PAD_S), 3),
-                "end": round(min(total, e + PAD_S), 3),
+                "start": math.ceil(max(0.0, s - min(PAD_S, (s - lo) / 2)) * 1000) / 1000,
+                "end": math.floor(min(total, e + min(PAD_S, (hi - e) / 2)) * 1000) / 1000,
             }
         )
     return out

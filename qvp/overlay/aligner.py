@@ -38,6 +38,12 @@ GAP_SPLIT_S = 8.0
 MATCH = 2
 MISMATCH = -1
 GAP = -1
+# A misheard word close to the corpus word (normalized Levenshtein
+# similarity >= NEAR_MIN_SIMILARITY, both at least NEAR_MIN_LEN letters)
+# scores this instead of a mismatch.
+NEAR_MATCH = 1
+NEAR_MIN_SIMILARITY = 0.6
+NEAR_MIN_LEN = 3
 
 # n-grams occurring in more corpus positions than this are non-distinctive
 # (e.g. very common word sequences) and skipped as seeds.
@@ -101,14 +107,19 @@ def align_stream(
     return spans
 
 
-# ---- Ayahs Whisper did not hear ----------------------------------------
+# ---- Ayahs Whisper did not hear (or garbled) ---------------------------
 
-# At most this many ayahs (and words) are filled between two found ayahs.
-FILL_MAX_AYAHS = 3
-FILL_MAX_WORDS = 40
-# ...and only into a gap shorter than this (a longer one is not one breath
-# of continuous recitation).
-FILL_MAX_GAP_MS = 30_000
+# Gaps between two found ayahs of one surah are filled when they hold at
+# most this many ayahs and last at most this long...
+FILL_MAX_AYAHS = 60
+FILL_MAX_GAP_MS = 300_000
+# ...and are one stretch of recitation: no silence this long (ruku/sujood),
+# no prayer dhikr, and a pace (time per missing word) at most this many times
+# the reciter's own.
+BREAK_SILENCE_MS = 20_000
+BREAK_DHIKR = frozenset({"takbeer", "ruku", "rising", "sujood", "tashahhud", "salam"})
+FILL_MAX_PACE = 2.5
+DEFAULT_MS_PER_WORD = 700
 # Each filled word needs at least this much time.
 FILL_MIN_MS_PER_WORD = 300
 # A word longer than this has swallowed missed recitation; it keeps this much.
@@ -120,14 +131,28 @@ def _words(text: str) -> list[str]:
     return normalize_arabic(text).split()
 
 
+def _reciter_pace(spans: list[AyahSpan]) -> float:
+    """Median milliseconds per word over confidently found ayahs."""
+    per = sorted(
+        (s.end_ms - s.start_ms) / s.word_count
+        for s in spans
+        if s.confidence >= 0.8 and s.word_count >= 3
+    )
+    return per[len(per) // 2] if per else DEFAULT_MS_PER_WORD
+
+
 def _fill_missed_ayahs(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) -> None:
     """Add ayahs skipped *inside* a recited passage (in place).
 
     A reciter recites a contiguous slice, so when 55:62 and 55:64 are found
-    back to back, 55:63 was recited too -- Whisper just didn't transcribe it
-    (silence in the word stream, or one word stretched over it).  The missing
-    ayahs get the time between their neighbours, split by word count, at
-    confidence 0 so the review screen flags them.
+    back to back, 55:63 was recited too -- Whisper didn't transcribe it
+    (silence in the word stream, or one word stretched over it), or on a hard
+    recording garbled it beyond exact matching.  The heard words between the
+    two found ayahs are aligned end to end against just the missing ayahs
+    (near matches count); each missing ayah takes the time of its matched
+    words, and ayahs with none are placed in proportion to their length.
+    Confidence is the share of their words matched, so the review screen
+    flags guesses.
 
     First, a refrain heard right after an ayah whose ending is missing is
     given back to that ayah: in 54:37-39 ("... فذوقوا عذابي ونذر" / 38 /
@@ -135,54 +160,200 @@ def _fill_missed_ayahs(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) 
     silence after it holds 38-39, not the other way round.
     """
     spans.sort(key=lambda s: s.start_ms)
-    _return_refrains(spans, corpus)
+    _return_refrains(spans, toks, corpus)
+    pace = _reciter_pace(spans)
     added: list[AyahSpan] = []
     for a, b in zip(spans, spans[1:], strict=False):
-        if a.drop or b.drop or a.surah != b.surah:
+        if a.drop or b.drop:
             continue
-        missing = [(a.surah, k) for k in range(a.ayah + 1, b.ayah)]
+        missing = _between(a, b, corpus)
         if not missing or len(missing) > FILL_MAX_AYAHS:
             continue
-        if any(m not in corpus.verse_text for m in missing):
-            continue
         texts = [corpus.verse_text[m] for m in missing]
-        counts = [max(1, len(_words(t))) for t in texts]
-        if sum(counts) > FILL_MAX_WORDS or b.start_ms - a.end_ms > FILL_MAX_GAP_MS:
-            continue
+        words = [_words(t) or ["_"] for t in texts]
+        n_words = sum(len(w) for w in words)
         lo, hi = a.end_ms, b.start_ms
-        need = sum(counts) * FILL_MIN_MS_PER_WORD
-        if hi - lo < need:
-            # Borrow from a stretched word at either edge.
-            first = next((t for t in toks if t.start_ms >= b.start_ms), None)
-            if first and first.end_ms - first.start_ms > LONG_WORD_MS:
-                hi = max(hi, first.end_ms - LONG_WORD_KEEP_MS)
-            last = next((t for t in reversed(toks) if t.end_ms <= a.end_ms), None)
-            if hi - lo < need and last and last.end_ms - last.start_ms > LONG_WORD_MS:
-                lo = min(lo, last.start_ms + LONG_WORD_KEEP_MS)
-        if hi - lo < need:
+        if hi - lo > FILL_MAX_GAP_MS:
             continue
+        if hi - lo > BREAK_SILENCE_MS and hi - lo > n_words * pace * FILL_MAX_PACE:
+            continue  # too slow for these words: a prayer break, not recitation
+            # (short gaps may be slow from a repeated ayah)
+        gap = [t for t in toks if t.start_ms >= lo and t.end_ms <= hi]
+        if not _one_stretch(lo, hi, gap):
+            continue
+        need = n_words * FILL_MIN_MS_PER_WORD
+        if hi - lo < need:
+            lo, hi = _borrow_from_long_words(lo, hi, need, toks)
+            if hi - lo < need:
+                continue
         a.end_ms, b.start_ms = min(a.end_ms, lo), max(b.start_ms, hi)
-        t, total = lo, sum(counts)
-        for (surah, ayah), text, n in zip(missing, texts, counts, strict=True):
-            end = t + round((hi - lo) * n / total)
-            added.append(
-                AyahSpan(surah=surah, ayah=ayah, start_ms=t, end_ms=end,
-                         confidence=0.0, word_count=n, matched_words=0, text=text)
-            )
-            t = end
-        added[-1].end_ms = hi
+        added.extend(_place_missing(missing, texts, words, gap, lo, hi))
+    added.extend(_finish_fatiha(spans, toks, corpus))
     if added:
         spans.extend(added)
         spans.sort(key=lambda s: s.start_ms)
 
 
-def _return_refrains(spans: list[AyahSpan], corpus: Corpus) -> None:
-    """Give a refrain back to the ayah it ends (see :func:`_fill_missed_ayahs`)."""
+def _finish_fatiha(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
+    """Complete an Al-Fatiha that stops early on a stretched word.
+
+    Al-Fatiha is always recited in full.  When its last found ayah (say 1:6)
+    is not followed by the rest and its last word was stretched over many
+    seconds, Whisper skipped the remaining ayahs there.
+    """
+    out: list[AyahSpan] = []
+    for i, a in enumerate(spans):
+        if a.surah != 1 or a.ayah >= 7 or a.drop:
+            continue
+        nxt = spans[i + 1] if i + 1 < len(spans) else None
+        if nxt is not None and nxt.surah == 1 and nxt.ayah > a.ayah:
+            continue
+        lo, hi = _heard_end(a, toks), a.end_ms
+        missing = [(1, k) for k in range(a.ayah + 1, 8)]
+        texts = [corpus.verse_text[m] for m in missing]
+        words = [_words(t) or ["_"] for t in texts]
+        if hi - lo < sum(len(w) for w in words) * FILL_MIN_MS_PER_WORD:
+            continue
+        a.end_ms = lo
+        out.extend(_place_missing(missing, texts, words, [], lo, hi))
+    return out
+
+
+def _between(a: AyahSpan, b: AyahSpan, corpus: Corpus) -> list[tuple[int, int]]:
+    """Ayahs recited between ``a`` and ``b`` if they are one passage.
+
+    Within a surah, or running on into the next one (the end of 29, then
+    30:1 "الم" and 30:2 before the found 30:3).  Al-Fatiha is never a passage
+    to fill into: it starts a rakat.
+    """
+    vt = corpus.verse_text
+    if a.surah == b.surah:
+        return [(a.surah, k) for k in range(a.ayah + 1, b.ayah)] if b.ayah > a.ayah else []
+    if 1 in (a.surah, b.surah) or b.surah != a.surah + 1:
+        return []
+    out = []
+    k = a.ayah + 1
+    while (a.surah, k) in vt:
+        out.append((a.surah, k))
+        k += 1
+    return out + [(b.surah, k) for k in range(1, b.ayah)]
+
+
+def _one_stretch(lo: int, hi: int, gap: list[_Tok]) -> bool:
+    """True when ``lo``..``hi`` is continuous recitation, not a prayer break."""
+    from qvp.overlay.dhikr import classify_dhikr
+
+    edges = [lo] + [x for t in gap for x in (t.start_ms, t.end_ms)] + [hi]
+    if any(q - p > BREAK_SILENCE_MS for p, q in zip(edges[::2], edges[1::2], strict=False)):
+        return False
+    return not (gap and classify_dhikr(" ".join(t.norm for t in gap)) in BREAK_DHIKR)
+
+
+def _borrow_from_long_words(lo: int, hi: int, need: int, toks: list[_Tok]) -> tuple[int, int]:
+    """Widen ``lo``..``hi`` into a stretched word at either edge."""
+    first = next((t for t in toks if t.start_ms >= hi), None)
+    if first and first.end_ms - first.start_ms > LONG_WORD_MS:
+        hi = max(hi, first.end_ms - LONG_WORD_KEEP_MS)
+    last = next((t for t in reversed(toks) if t.end_ms <= lo), None)
+    if hi - lo < need and last and last.end_ms - last.start_ms > LONG_WORD_MS:
+        lo = min(lo, last.start_ms + LONG_WORD_KEEP_MS)
+    return lo, hi
+
+
+def _place_missing(missing, texts, words, gap: list[_Tok], lo: int, hi: int) -> list[AyahSpan]:
+    """Time the missing ayahs from the heard words between ``lo`` and ``hi``."""
+    flat = [w for ws in words for w in ws]
+    n = len(flat)
+    # Anchor points: corpus word position -> time, from words that (nearly)
+    # matched; positions in between are interpolated.
+    points = [(0, lo)]
+    hits: set[int] = set()
+    for wi, ti in _global_align([t.norm for t in gap], flat):
+        t = gap[ti]
+        if points[-1][0] <= wi and points[-1][1] <= t.start_ms and t.end_ms <= hi:
+            points.append((wi, t.start_ms))
+            points.append((wi + 1, t.end_ms))
+            hits.add(wi)
+    points.append((n, hi))
+
+    def at(pos: int) -> int:
+        for (p0, t0), (p1, t1) in zip(points, points[1:], strict=False):
+            if p0 <= pos <= p1:
+                return t0 if p1 == p0 else round(t0 + (t1 - t0) * (pos - p0) / (p1 - p0))
+        return hi
+
+    out, pos = [], 0
+    for (surah, ayah), text, ws in zip(missing, texts, words, strict=True):
+        start, end = at(pos), at(pos + len(ws))
+        matched = sum(1 for k in range(pos, pos + len(ws)) if k in hits)
+        out.append(
+            AyahSpan(surah=surah, ayah=ayah, start_ms=start, end_ms=max(end, start + 1),
+                     confidence=round(matched / len(ws), 3), word_count=len(ws),
+                     matched_words=matched, text=text)
+        )
+        pos += len(ws)
+    return out
+
+
+def _global_align(heard: list[str], corpus_words: list[str]) -> list[tuple[int, int]]:
+    """End-to-end alignment; returns (corpus_word, heard_word) pairs that match."""
+    m, n = len(heard), len(corpus_words)
+    if not m or not n:
+        return []
+    near = _near_matches(heard, corpus_words)
+
+    def score(i: int, j: int) -> int:
+        h, c = heard[i], corpus_words[j]
+        return MATCH if h == c else NEAR_MATCH if c in near.get(h, ()) else MISMATCH
+
+    H = [[0] * (n + 1) for _ in range(m + 1)]
+    T = [[0] * (n + 1) for _ in range(m + 1)]
+    for i in range(1, m + 1):
+        H[i][0], T[i][0] = i * GAP, 2
+    for j in range(1, n + 1):
+        H[0][j], T[0][j] = j * GAP, 3
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            d = H[i - 1][j - 1] + score(i - 1, j - 1)
+            u = H[i - 1][j] + GAP
+            left = H[i][j - 1] + GAP
+            H[i][j], T[i][j] = max((d, 1), (u, 2), (left, 3))
+    pairs = []
+    i, j = m, n
+    while i > 0 or j > 0:
+        tb = T[i][j]
+        if tb == 1:
+            if score(i - 1, j - 1) > 0:
+                pairs.append((j - 1, i - 1))
+            i, j = i - 1, j - 1
+        elif tb == 2:
+            i -= 1
+        else:
+            j -= 1
+    pairs.reverse()
+    return pairs
+
+
+def _heard_end(span: AyahSpan, toks: list[_Tok]) -> int:
+    """Where ``span`` really ends: a stretched last word holds silence."""
+    last = next((t for t in reversed(toks) if t.end_ms <= span.end_ms), None)
+    if last and last.end_ms == span.end_ms and last.end_ms - last.start_ms > LONG_WORD_MS:
+        return max(span.start_ms, last.start_ms + LONG_WORD_KEEP_MS)
+    return span.end_ms
+
+
+def _return_refrains(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) -> None:
+    """Give a refrain back to the ayah it ends (see :func:`_fill_missed_ayahs`).
+
+    "Silence after the refrain" includes a last word stretched over it (the
+    browser's Whisper does that where the desktop one leaves a gap).
+    """
     i = 0
     while i + 2 < len(spans):
         a, b, c = spans[i], spans[i + 1], spans[i + 2]
         same = a.surah == b.surah == c.surah and not (a.drop or b.drop or c.drop)
         if same and a.ayah + 2 <= b.ayah < c.ayah:
+            after = c.start_ms - _heard_end(b, toks)
             # An identical ayah earlier in the gap (Ar-Rahman's refrain): the
             # one heard right after ``a`` is that one when the silence --
             # the missed ayahs -- comes after it, not before.
@@ -191,7 +362,7 @@ def _return_refrains(spans: list[AyahSpan], corpus: Corpus) -> None:
                  if _words(corpus.verse_text.get((a.surah, k), "")) == _words(b.text)),
                 None,
             )
-            if twin is not None and c.start_ms - b.end_ms > b.start_ms - a.end_ms + 1000:
+            if twin is not None and after > b.start_ms - a.end_ms + 1000:
                 b.ayah = twin
                 continue
             tail = _words(b.text)
@@ -202,7 +373,7 @@ def _return_refrains(spans: list[AyahSpan], corpus: Corpus) -> None:
                 and len(words) > len(tail)
                 and words[-len(tail):] == tail
                 and unheard >= len(tail)
-                and c.start_ms - b.end_ms >= (c.ayah - a.ayah - 1) * 2 * FILL_MIN_MS_PER_WORD
+                and after >= (c.ayah - a.ayah - 1) * 2 * FILL_MIN_MS_PER_WORD
             ):
                 a.end_ms = b.end_ms
                 a.matched_words = min(a.word_count, a.matched_words + b.matched_words)
@@ -388,7 +559,7 @@ def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         window = _seed_window(sub, corpus)
         if window is None:
             continue  # dhikr / noise / silence in this slice
-        pairs = _smith_waterman(sub, corpus.tokens, *window)
+        pairs = _trim_to_exact(_smith_waterman(sub, corpus.tokens, *window), sub, corpus)
 
         t_indices = [ti for ti, cj in pairs if ti is not None and cj is not None]
         matched = len(t_indices)
@@ -480,6 +651,7 @@ def _smith_waterman(seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int):
     m, n = len(a), len(b)
     if m == 0 or n == 0:
         return []
+    near = _near_matches(a, b)
 
     # Score matrix with traceback.  0 = stop, 1 = diag, 2 = up(gap in b),
     # 3 = left(gap in a).
@@ -490,10 +662,12 @@ def _smith_waterman(seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int):
 
     for i in range(1, m + 1):
         ai = a[i - 1]
+        close = near.get(ai, ())
         Hi, Hprev = H[i], H[i - 1]
         Ti = T[i]
         for j in range(1, n + 1):
-            sub = MATCH if ai == b[j - 1] else MISMATCH
+            bj = b[j - 1]
+            sub = MATCH if ai == bj else NEAR_MATCH if bj in close else MISMATCH
             diag = Hprev[j - 1] + sub
             up = Hprev[j] + GAP
             left = Hi[j - 1] + GAP
@@ -530,6 +704,47 @@ def _smith_waterman(seg: list[_Tok], corpus_tokens, c_lo: int, c_hi: int):
     return pairs
 
 
+def _trim_to_exact(pairs, seg: list[_Tok], corpus: Corpus):
+    """Cut an alignment back to start and end on exactly matching words.
+
+    Near matches let a region creep into its neighbour ("ولا الضالين" at
+    the end of Al-Fatiha nearly matches "وثلة من الآخرين"); trimmed words go
+    back to the head/tail recursion and find their real ayah.
+    """
+    def exact(p) -> bool:
+        t, c = p
+        return t is not None and c is not None and seg[t].norm == corpus.tokens[c].norm
+
+    lo = next((k for k, p in enumerate(pairs) if exact(p)), len(pairs))
+    hi = next((k for k in range(len(pairs) - 1, -1, -1) if exact(pairs[k])), -1)
+    return pairs[lo : hi + 1]
+
+
+def _near_matches(a: list[str], b: list[str]) -> dict[str, set[str]]:
+    """For each transcript word, the corpus-window words it nearly matches.
+
+    Whisper often gets a word slightly wrong on a hard recording ("يبيه" for
+    "يديه", "مستقيم" for "المستقيم"); exact matching would count those as
+    mismatches and lose the ayah.  Computed once per unique word pair.
+    """
+    try:
+        from rapidfuzz.distance import Levenshtein
+        from rapidfuzz.process import cdist
+    except ImportError:  # optional: fall back to exact matching
+        return {}
+    ua = sorted({w for w in a if len(w) >= NEAR_MIN_LEN})
+    ub = sorted({w for w in b if len(w) >= NEAR_MIN_LEN})
+    if not ua or not ub:
+        return {}
+    sim = cdist(ua, ub, scorer=Levenshtein.normalized_similarity,
+                score_cutoff=NEAR_MIN_SIMILARITY)
+    out: dict[str, set[str]] = {}
+    for i, j in zip(*sim.nonzero(), strict=True):
+        if ua[i] != ub[j]:
+            out.setdefault(ua[i], set()).add(ub[j])
+    return out
+
+
 def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
     """Group aligned pairs into per-ayah spans with timing and confidence."""
     # Accumulate, per (surah, ayah): matched corpus word indices + token times.
@@ -547,6 +762,7 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
                     "surah": tok.surah,
                     "ayah": tok.ayah,
                     "matched": set(),
+                    "exact": 0,
                     "starts": [],
                     "ends": [],
                 }
@@ -557,6 +773,7 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
             # Only words that were heard count; corpus words the alignment
             # skipped over (not transcribed) lower the confidence.
             g["matched"].add(tok.word_index)
+            g["exact"] += seg[t_idx].norm == tok.norm
             g["starts"].append(seg[t_idx].start_ms)
             g["ends"].append(seg[t_idx].end_ms)
 
@@ -569,8 +786,8 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         wc = len(normalize_arabic(text).split()) or 1
         matched = len(g["matched"])
         conf = min(1.0, matched / wc)
-        if conf < MIN_AYAH_CONFIDENCE:
-            continue
+        if conf < MIN_AYAH_CONFIDENCE or not g["exact"]:
+            continue  # near matches alone don't place an ayah here
         spans.append(
             AyahSpan(
                 surah=surah,

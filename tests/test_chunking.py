@@ -64,3 +64,15 @@ def test_level_for_asr_lifts_quiet_audio_only():
     loud = tone * 0.5
     same, gain = level_for_asr(loud, sr)
     assert gain == 0.0 and same is loud  # never attenuates
+
+
+def test_padded_chunks_never_overlap_or_outgrow_the_audio():
+    # Non-stop recitation: long speech is cut with no pause between clips, so
+    # padding must not reach into the neighbour (faster-whisper rejects clips
+    # that add up to more than the audio).
+    audio = _tone(3 * MAX_CHUNK_S + 1)
+    chunks = plan_chunks(audio)
+    assert len(chunks) > 1
+    for a, b in zip(chunks, chunks[1:], strict=False):
+        assert b["start"] >= a["end"]
+    assert sum(c["end"] - c["start"] for c in chunks) <= len(audio) / SAMPLE_RATE

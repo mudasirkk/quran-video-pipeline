@@ -243,3 +243,42 @@ def test_confidence_counts_only_heard_words():
     spans = align_stream(s1 + s2, corpus)
     assert spans[-1].ref == "1:7"
     assert spans[-1].confidence < 0.6
+
+
+def test_missed_opening_of_the_next_surah_is_filled():
+    # End of Al-Ankabut, then 30:1 "الم" and 30:2 lost in silence, then 30:3.
+    corpus = load_corpus()
+    s1, t = _stream_of(corpus, [(29, 67), (29, 68), (29, 69)])
+    s2, _ = _stream_of(corpus, [(30, 3), (30, 4)], start=t + 3.0)
+    spans = align_stream(s1 + s2, corpus)
+    assert [s.ref for s in spans] == ["29:67", "29:68", "29:69", "30:1", "30:2", "30:3", "30:4"]
+
+
+def test_garbled_passage_between_found_ayahs_is_placed():
+    # Hard recording: 25:26-29 heard with most words slightly wrong.
+    corpus = load_corpus()
+    s1, t = _stream_of(corpus, [(25, 24), (25, 25)])
+    garbled = []
+    for a in range(26, 30):
+        words = _verse(corpus, 25, a).split()
+        garbled += [w[:-1] + "ة" if len(w) > 3 and k % 2 else w for k, w in enumerate(words)]
+    s2, t = _stream_from_text(" ".join(garbled), start_s=t, word_dur=0.6)
+    s3, _ = _stream_of(corpus, [(25, 30), (25, 31)], start=t)
+    spans = align_stream(s1 + s2 + s3, corpus)
+    assert [s.ref for s in spans] == [f"25:{a}" for a in range(24, 32)]
+    assert all(b.start_ms >= a.end_ms for a, b in zip(spans, spans[1:], strict=False))
+
+
+def test_fatiha_stopping_on_a_stretched_word_is_completed():
+    # Whisper hears 1:2-1:6, stretches "المستقيم" over 14 s and skips 1:7.
+    corpus = load_corpus()
+    s1, t = _stream_of(corpus, [(1, a) for a in range(2, 6)])
+    words = _verse(corpus, 1, 6).split()
+    s2, t = _stream_from_text(" ".join(words[:-1]), start_s=t)
+    s2.append({"text": words[-1], "start": t, "end": t + 14.0, "probability": 0.9})
+    s3, _ = _stream_of(corpus, [(56, 1), (56, 2), (56, 3)], start=t + 20.0)
+    spans = align_stream(s1 + s2 + s3, corpus)
+    refs = [s.ref for s in spans]
+    assert refs[:6] == [f"1:{a}" for a in range(2, 8)]
+    f7 = spans[5]
+    assert f7.confidence == 0 and f7.end_ms - f7.start_ms > 5000

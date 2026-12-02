@@ -79,6 +79,13 @@ Plan:
 - [ ] Validate on 2–4 more recordings (different reciters / rooms). Done so far:
       a second 88-min night (51:1–57:29 + Al-Ikhlas, 504 ayahs, every one found
       after the fixes below) and a 6-min Sura Mulk video (67:1–30, all found)
+      + 21 masjid recordings, 9 reciters, Nights 17–20 (shared Drive folder).
+      Nights 17/19/20: one continuous passage each, every Fatiha found, and the
+      reciters' passages join up across files. Night 17 checked against the
+      hand-made edits: 60/60 sampled ayahs match. Browser vs desktop on the
+      88-min night: same 499 ayahs, starts 100 ms apart (median).
+      Open: Night 18 (quiet, garbled transcription) — Fatiha and opening ayahs
+      before the first found ayah are missed; many ayahs flagged low confidence
 
 ## Phase 2 — End-to-end montage (headless)
 - [x] `qvp/overlay/spans.py` — AyahSpan / RecitationRun dataclasses + cuts.json EDL
@@ -220,6 +227,15 @@ Cloudflare R2, Postgres host, Paddle or Stripe
       ayah (Al-Qamar 54:37/39, Ar-Rahman's repeated ayah); confidence counts
       only heard words; a long passage going back in the mushaf over a minute
       after the rakat's recitation is du'a (`montage.QUOTE_LATE_MS`, 37:180-182)
+- [x] Drive recordings: pause chunks padded into each other made clips longer
+      than the audio and faster-whisper crashed (12/21 files) — padding capped
+- [x] Near-miss words count in alignment (rapidfuzz, similarity >= 0.6); local
+      alignments start/end on exact words and need one exact word per ayah
+- [x] Any gap between found ayahs of one passage (also into the next surah) is
+      filled by aligning its heard words end to end against just the missing
+      ayahs; refused across ruku/sujood (long silence, prayer dhikr, slow pace)
+- [x] Browser Whisper stretches words over silence: refrains and a Fatiha
+      that stops at 1:6 are handled
 
 ## Audio cleanup / editor for the overlay pipeline (replaces Audacity)
 Branch `claude/overlay-audio-editor`. Approved: interactive browser editor only
