@@ -572,3 +572,13 @@ def test_ayah_markers(font):
             a, left, _ = f.glyph(g)
             assert r0 <= x + left + a.shape[1] / 2 <= r1  # digits inside the ring
     assert ink_box(med)[0] >= 0
+
+
+def test_green_screen_preset_keys_cleanly():
+    from qvp.overlay.style import Style
+    from qvp.overlay.style_presets import BUILTIN_STYLES
+
+    st = Style.from_dict(BUILTIN_STYLES["Green screen (for editing apps)"])
+    assert st.background.enabled and st.background.kind == "color"
+    assert st.background.value.lower() == "#00b140"
+    assert not st.shadow and st.glow == 0  # soft edges would leave a green fringe

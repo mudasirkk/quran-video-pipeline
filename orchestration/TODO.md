@@ -234,7 +234,9 @@ Cloudflare R2, Postgres host, Paddle or Stripe
 
 ## Phase 5 — Polish
 - [ ] Opt-in word-by-word glow (reuse DTW path)
-- [ ] WebM + green-matte fallback exports; translation/transliteration toggles
+- [x] Green-matte fallback: built-in style "Green screen (for editing apps)" (MP4 on
+      #00b140, crisp edges); transparent WebM works (audio fixed); translation /
+      transliteration toggles already in the style editor
 
 ## Real-audio fixes (from the Region-2 validation run)
 - [x] Pause-chunked transcription (long-form pass skipped 10-20 s stretches)

@@ -45,6 +45,18 @@ BUILTIN_STYLES: dict[str, dict] = {
             "ayah_marker": "inline",
         }
     ).to_dict(),
+    # For editing apps without transparent video (many phone editors): an MP4
+    # on chroma green to key out. Crisp edges (no soft shadow / glow) key cleanly.
+    "Green screen (for editing apps)": Style.from_dict(
+        {
+            "background": {"kind": "color", "value": "#00b140"},
+            "shadow": False,
+            "glow": 0,
+            "outline_width": 2,
+            "outline_color": "#101010",
+            "ayah_marker": "inline",
+        }
+    ).to_dict(),
     "Reels 9:16": Style.from_dict(
         {
             "aspect": "9:16",
