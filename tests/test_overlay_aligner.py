@@ -189,7 +189,9 @@ def test_word_end_running_past_the_next_word_is_cut():
 def _stream_of(corpus, refs, start=0.0, word_dur=0.4, gap=0.05):
     words, t = [], start
     for s, a in refs:
-        w, t = _stream_from_text(_verse(corpus, s, a), start_s=t, word_dur=word_dur, gap=gap)
+        w, t = _stream_from_text(
+            _verse(corpus, s, a), start_s=t, word_dur=word_dur, gap=gap
+        )
         words += w
     return words, t
 
@@ -204,14 +206,21 @@ def test_ayah_missed_in_silence_is_filled():
     filled = [s for s in spans if s.ayah in (22, 23)]
     assert all(s.confidence == 0 for s in filled)
     assert all(s.end_ms > s.start_ms for s in spans)
-    assert filled[0].start_ms >= spans[4].end_ms and filled[-1].end_ms <= spans[7].start_ms
+    assert (
+        filled[0].start_ms >= spans[4].end_ms and filled[-1].end_ms <= spans[7].start_ms
+    )
 
 
 def test_ayah_swallowed_by_a_long_word_is_filled():
     # 55:63 missed; Whisper stretches the next word (55:64, one word) over it.
     corpus = load_corpus()
     s1, t = _stream_of(corpus, [(55, 60), (55, 61), (55, 62)])
-    long_word = {"text": _verse(corpus, 55, 64), "start": t, "end": t + 8.0, "probability": 0.9}
+    long_word = {
+        "text": _verse(corpus, 55, 64),
+        "start": t,
+        "end": t + 8.0,
+        "probability": 0.9,
+    }
     s2, _ = _stream_of(corpus, [(55, 65), (55, 66)], start=t + 8.05)
     spans = align_stream(s1 + [long_word] + s2, corpus)
     assert [s.ref for s in spans] == [f"55:{a}" for a in range(60, 67)]
@@ -251,7 +260,15 @@ def test_missed_opening_of_the_next_surah_is_filled():
     s1, t = _stream_of(corpus, [(29, 67), (29, 68), (29, 69)])
     s2, _ = _stream_of(corpus, [(30, 3), (30, 4)], start=t + 3.0)
     spans = align_stream(s1 + s2, corpus)
-    assert [s.ref for s in spans] == ["29:67", "29:68", "29:69", "30:1", "30:2", "30:3", "30:4"]
+    assert [s.ref for s in spans] == [
+        "29:67",
+        "29:68",
+        "29:69",
+        "30:1",
+        "30:2",
+        "30:3",
+        "30:4",
+    ]
 
 
 def test_garbled_passage_between_found_ayahs_is_placed():
@@ -261,7 +278,9 @@ def test_garbled_passage_between_found_ayahs_is_placed():
     garbled = []
     for a in range(26, 30):
         words = _verse(corpus, 25, a).split()
-        garbled += [w[:-1] + "ة" if len(w) > 3 and k % 2 else w for k, w in enumerate(words)]
+        garbled += [
+            w[:-1] + "ة" if len(w) > 3 and k % 2 else w for k, w in enumerate(words)
+        ]
     s2, t = _stream_from_text(" ".join(garbled), start_s=t, word_dur=0.6)
     s3, _ = _stream_of(corpus, [(25, 30), (25, 31)], start=t)
     spans = align_stream(s1 + s2 + s3, corpus)
@@ -286,7 +305,9 @@ def test_fatiha_stopping_on_a_stretched_word_is_completed():
 
 def _garble(text):
     # Every other longer word slightly wrong, as on a hard recording.
-    return " ".join(w[:-1] + "ة" if len(w) > 3 and k % 2 else w for k, w in enumerate(text.split()))
+    return " ".join(
+        w[:-1] + "ة" if len(w) > 3 and k % 2 else w for k, w in enumerate(text.split())
+    )
 
 
 def test_garbled_rakat_opening_is_recovered():
@@ -296,8 +317,13 @@ def test_garbled_rakat_opening_is_recovered():
     fat = " ".join(_garble(_verse(corpus, 1, a)) for a in range(2, 8))
     s1, t = _stream_from_text(fat, start_s=t + 1.0, word_dur=0.6)
     s2, t = _stream_from_text(
-        " ".join(_garble(_verse(corpus, 27, a)) for a in range(1, 4)), start_s=t + 1.0, word_dur=0.6)
+        " ".join(_garble(_verse(corpus, 27, a)) for a in range(1, 4)),
+        start_s=t + 1.0,
+        word_dur=0.6,
+    )
     s3, _ = _stream_of(corpus, [(27, a) for a in range(4, 8)], start=t)
     spans = align_stream(s0 + s1 + s2 + s3, corpus)
-    assert [s.ref for s in spans] == [f"1:{a}" for a in range(2, 8)] + [f"27:{a}" for a in range(1, 8)]
+    assert [s.ref for s in spans] == [f"1:{a}" for a in range(2, 8)] + [
+        f"27:{a}" for a in range(1, 8)
+    ]
     assert all(b.start_ms >= a.end_ms for a, b in zip(spans, spans[1:], strict=False))

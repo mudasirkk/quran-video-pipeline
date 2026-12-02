@@ -150,8 +150,10 @@ def plan_chunks(audio: np.ndarray, sr: int = SAMPLE_RATE) -> list[dict]:
         hi = chunks[i + 1][0] if i + 1 < len(chunks) else total
         out.append(
             {
-                "start": math.ceil(max(0.0, s - min(PAD_S, (s - lo) / 2)) * 1000) / 1000,
-                "end": math.floor(min(total, e + min(PAD_S, (hi - e) / 2)) * 1000) / 1000,
+                "start": math.ceil(max(0.0, s - min(PAD_S, (s - lo) / 2)) * 1000)
+                / 1000,
+                "end": math.floor(min(total, e + min(PAD_S, (hi - e) / 2)) * 1000)
+                / 1000,
             }
         )
     return out

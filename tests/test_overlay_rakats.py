@@ -73,7 +73,12 @@ def test_late_closing_dua_flagged_even_when_long():
     spans = _seq(FATIHA_NO_BASMALA + [(112, a) for a in range(1, 5)], 0)
     spans += _seq([(2, 201)], 200_000)
     spans += _seq([(37, 180), (37, 181), (37, 182)], 300_000)
-    assert sorted(s.ref for s in flag_quotations(spans)) == ["2:201", "37:180", "37:181", "37:182"]
+    assert sorted(s.ref for s in flag_quotations(spans)) == [
+        "2:201",
+        "37:180",
+        "37:181",
+        "37:182",
+    ]
 
 
 def test_long_passage_going_back_soon_after_is_kept():

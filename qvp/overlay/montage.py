@@ -135,7 +135,9 @@ def flag_quotations(spans: list[AyahSpan]) -> list[AyahSpan]:
                 late = False
                 if step == 1:
                     near = edge - 1 <= p[0][0] <= edge + CONTINUATION_MAX_JUMP
-                    late = p[0][0] < edge and p[0][1].start_ms - edge_end > QUOTE_LATE_MS
+                    late = (
+                        p[0][0] < edge and p[0][1].start_ms - edge_end > QUOTE_LATE_MS
+                    )
                 else:
                     near = edge - CONTINUATION_MAX_JUMP <= p[-1][0] <= edge + 1
                 if near or (len(p) > QUOTE_MAX_AYAHS and not late):

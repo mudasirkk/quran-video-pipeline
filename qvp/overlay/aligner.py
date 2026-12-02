@@ -195,7 +195,9 @@ def _fill_missed_ayahs(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) 
         spans.sort(key=lambda s: s.start_ms)
 
 
-def _finish_fatiha(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
+def _finish_fatiha(
+    spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus
+) -> list[AyahSpan]:
     """Complete an Al-Fatiha that stops early on a stretched word.
 
     Al-Fatiha is always recited in full.  When its last found ayah (say 1:6)
@@ -229,7 +231,9 @@ def _between(a: AyahSpan, b: AyahSpan, corpus: Corpus) -> list[tuple[int, int]]:
     """
     vt = corpus.verse_text
     if a.surah == b.surah:
-        return [(a.surah, k) for k in range(a.ayah + 1, b.ayah)] if b.ayah > a.ayah else []
+        return (
+            [(a.surah, k) for k in range(a.ayah + 1, b.ayah)] if b.ayah > a.ayah else []
+        )
     if 1 in (a.surah, b.surah) or b.surah != a.surah + 1:
         return []
     out = []
@@ -245,12 +249,16 @@ def _one_stretch(lo: int, hi: int, gap: list[_Tok]) -> bool:
     from qvp.overlay.dhikr import classify_dhikr
 
     edges = [lo] + [x for t in gap for x in (t.start_ms, t.end_ms)] + [hi]
-    if any(q - p > BREAK_SILENCE_MS for p, q in zip(edges[::2], edges[1::2], strict=False)):
+    if any(
+        q - p > BREAK_SILENCE_MS for p, q in zip(edges[::2], edges[1::2], strict=False)
+    ):
         return False
     return not (gap and classify_dhikr(" ".join(t.norm for t in gap)) in BREAK_DHIKR)
 
 
-def _borrow_from_long_words(lo: int, hi: int, need: int, toks: list[_Tok]) -> tuple[int, int]:
+def _borrow_from_long_words(
+    lo: int, hi: int, need: int, toks: list[_Tok]
+) -> tuple[int, int]:
     """Widen ``lo``..``hi`` into a stretched word at either edge."""
     first = next((t for t in toks if t.start_ms >= hi), None)
     if first and first.end_ms - first.start_ms > LONG_WORD_MS:
@@ -261,7 +269,9 @@ def _borrow_from_long_words(lo: int, hi: int, need: int, toks: list[_Tok]) -> tu
     return lo, hi
 
 
-def _place_missing(missing, texts, words, gap: list[_Tok], lo: int, hi: int) -> list[AyahSpan]:
+def _place_missing(
+    missing, texts, words, gap: list[_Tok], lo: int, hi: int
+) -> list[AyahSpan]:
     """Time the missing ayahs from the heard words between ``lo`` and ``hi``."""
     flat = [w for ws in words for w in ws]
     n = len(flat)
@@ -280,7 +290,9 @@ def _place_missing(missing, texts, words, gap: list[_Tok], lo: int, hi: int) -> 
     def at(pos: int) -> int:
         for (p0, t0), (p1, t1) in zip(points, points[1:], strict=False):
             if p0 <= pos <= p1:
-                return t0 if p1 == p0 else round(t0 + (t1 - t0) * (pos - p0) / (p1 - p0))
+                return (
+                    t0 if p1 == p0 else round(t0 + (t1 - t0) * (pos - p0) / (p1 - p0))
+                )
         return hi
 
     out, pos = [], 0
@@ -288,9 +300,16 @@ def _place_missing(missing, texts, words, gap: list[_Tok], lo: int, hi: int) -> 
         start, end = at(pos), at(pos + len(ws))
         matched = sum(1 for k in range(pos, pos + len(ws)) if k in hits)
         out.append(
-            AyahSpan(surah=surah, ayah=ayah, start_ms=start, end_ms=max(end, start + 1),
-                     confidence=round(matched / len(ws), 3), word_count=len(ws),
-                     matched_words=matched, text=text)
+            AyahSpan(
+                surah=surah,
+                ayah=ayah,
+                start_ms=start,
+                end_ms=max(end, start + 1),
+                confidence=round(matched / len(ws), 3),
+                word_count=len(ws),
+                matched_words=matched,
+                text=text,
+            )
         )
         pos += len(ws)
     return out
@@ -413,7 +432,9 @@ def _since_last_break(lead: list[_Tok]) -> list[_Tok]:
     return lead
 
 
-def _recover_fatiha(lead: list[_Tok], corpus: Corpus) -> tuple[list[AyahSpan], list[_Tok]]:
+def _recover_fatiha(
+    lead: list[_Tok], corpus: Corpus
+) -> tuple[list[AyahSpan], list[_Tok]]:
     """Al-Fatiha inside ``lead``; returns its spans and the words after it."""
     texts = [corpus.verse_text[m] for m in _FATIHA]
     words = [_words(t) for t in texts]
@@ -466,7 +487,11 @@ def _recover_passage_start(
 def _heard_end(span: AyahSpan, toks: list[_Tok]) -> int:
     """Where ``span`` really ends: a stretched last word holds silence."""
     last = next((t for t in reversed(toks) if t.end_ms <= span.end_ms), None)
-    if last and last.end_ms == span.end_ms and last.end_ms - last.start_ms > LONG_WORD_MS:
+    if (
+        last
+        and last.end_ms == span.end_ms
+        and last.end_ms - last.start_ms > LONG_WORD_MS
+    ):
         return max(span.start_ms, last.start_ms + LONG_WORD_KEEP_MS)
     return span.end_ms
 
@@ -487,8 +512,11 @@ def _return_refrains(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) ->
             # one heard right after ``a`` is that one when the silence --
             # the missed ayahs -- comes after it, not before.
             twin = next(
-                (k for k in range(a.ayah + 1, b.ayah)
-                 if _words(corpus.verse_text.get((a.surah, k), "")) == _words(b.text)),
+                (
+                    k
+                    for k in range(a.ayah + 1, b.ayah)
+                    if _words(corpus.verse_text.get((a.surah, k), "")) == _words(b.text)
+                ),
                 None,
             )
             if twin is not None and after > b.start_ms - a.end_ms + 1000:
@@ -500,7 +528,7 @@ def _return_refrains(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) ->
             if (
                 tail
                 and len(words) > len(tail)
-                and words[-len(tail):] == tail
+                and words[-len(tail) :] == tail
                 and unheard >= len(tail)
                 and after >= (c.ayah - a.ayah - 1) * 2 * FILL_MIN_MS_PER_WORD
             ):
@@ -688,7 +716,9 @@ def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         window = _seed_window(sub, corpus)
         if window is None:
             continue  # dhikr / noise / silence in this slice
-        pairs = _trim_to_exact(_smith_waterman(sub, corpus.tokens, *window), sub, corpus)
+        pairs = _trim_to_exact(
+            _smith_waterman(sub, corpus.tokens, *window), sub, corpus
+        )
 
         t_indices = [ti for ti, cj in pairs if ti is not None and cj is not None]
         matched = len(t_indices)
@@ -840,6 +870,7 @@ def _trim_to_exact(pairs, seg: list[_Tok], corpus: Corpus):
     the end of Al-Fatiha nearly matches "وثلة من الآخرين"); trimmed words go
     back to the head/tail recursion and find their real ayah.
     """
+
     def exact(p) -> bool:
         t, c = p
         return t is not None and c is not None and seg[t].norm == corpus.tokens[c].norm
@@ -865,8 +896,12 @@ def _near_matches(a: list[str], b: list[str]) -> dict[str, set[str]]:
     ub = sorted({w for w in b if len(w) >= NEAR_MIN_LEN})
     if not ua or not ub:
         return {}
-    sim = cdist(ua, ub, scorer=Levenshtein.normalized_similarity,
-                score_cutoff=NEAR_MIN_SIMILARITY)
+    sim = cdist(
+        ua,
+        ub,
+        scorer=Levenshtein.normalized_similarity,
+        score_cutoff=NEAR_MIN_SIMILARITY,
+    )
     out: dict[str, set[str]] = {}
     for i, j in zip(*sim.nonzero(), strict=True):
         if ua[i] != ub[j]:
