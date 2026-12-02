@@ -3,7 +3,7 @@
  * State lives in S.style (the same JSON as qvp.overlay.style.Style).  Every
  * edit goes through change(), which records undo history, re-syncs the
  * panels and schedules a server render.  The server renders each text
- * element as its own PNG (/api/render), so moving an element only moves an
+ * element as its own PNG (api/render), so moving an element only moves an
  * <img> -- instant -- and the exact re-render follows when the drag ends.
  */
 'use strict';
@@ -196,7 +196,7 @@
     // A little supersampling keeps small Latin text crisp when the browser scales down.
     const scale = clamp((1.3 * S.stageW * (window.devicePixelRatio || 1)) / canvasW(), 0.35, 1);
     try {
-      const data = await api('/api/render', { json: { style: S.style, ref: S.ref, scale } });
+      const data = await api('api/render', { json: { style: S.style, ref: S.ref, scale } });
       if (my !== S.renderSeq) return;
       S.data = data;
       drawLayers();
@@ -297,7 +297,7 @@
     // Built-in loops are generated on first use: say so if it takes a while.
     const slow = setTimeout(() => { if (my === S.bgSeq) $('#bgBusy').hidden = false; }, 600);
     try {
-      const blob = await api('/api/background', { json: { style: S.style } });
+      const blob = await api('api/background', { json: { style: S.style } });
       if (my !== S.bgSeq || !blob) return;
       if (bgUrl) URL.revokeObjectURL(bgUrl);
       bgUrl = URL.createObjectURL(blob);
@@ -317,7 +317,7 @@
   async function check() {
     const key = snapshot();
     try {
-      const r = await api('/api/check', { json: { style: S.style } });
+      const r = await api('api/check', { json: { style: S.style } });
       if (key !== snapshot()) return;
       S.warnings = r.warnings;
       renderWarnings();
@@ -358,7 +358,7 @@
     const key = customKey();
     if (S.custom && S.custom.key === key) return S.custom.els;
     try {
-      const r = await api('/api/layout/custom', { json: { style: S.style } });
+      const r = await api('api/layout/custom', { json: { style: S.style } });
       S.custom = { key, els: r.elements };
       return r.elements;
     } catch (e) {
@@ -646,7 +646,7 @@
       const fd = new FormData();
       fd.append('file', f);
       try {
-        const r = await api('/api/fonts/upload', { method: 'POST', body: fd });
+        const r = await api('api/fonts/upload', { method: 'POST', body: fd });
         if (!S.opts.fonts.some((x) => x.name === r.name)) S.opts.fonts.push({ name: r.name, script: 'any', custom: true, installed: true });
         fillFonts();
         change((s) => { s[fontTarget] = r.name; });
@@ -742,7 +742,7 @@
       t.className = 'thumb';
       t.dataset.v = b.name;
       t.title = b.description;
-      t.innerHTML = `<img loading="lazy" alt="" src="/api/thumb/builtin/${encodeURIComponent(b.name)}"><span>${esc(b.name)}${b.animated ? ' · moving' : ''}</span>`;
+      t.innerHTML = `<img loading="lazy" alt="" src="api/thumb/builtin/${encodeURIComponent(b.name)}"><span>${esc(b.name)}${b.animated ? ' · moving' : ''}</span>`;
       t.onclick = () => setBg({ kind: 'builtin', value: b.name });
       grid.appendChild(t);
     }
@@ -763,7 +763,7 @@
     // stock
     $('#saveKeys').onclick = async () => {
       try {
-        const r = await api('/api/stock/keys', { json: { pexels: $('#kPexels').value, pixabay: $('#kPixabay').value } });
+        const r = await api('api/stock/keys', { json: { pexels: $('#kPexels').value, pixabay: $('#kPixabay').value } });
         S.opts.stock = r.stock;
         syncBg();
         toast(r.stock.length ? `Connected: ${r.stock.join(', ')}` : 'No valid key entered', !r.stock.length);
@@ -778,7 +778,7 @@
     fd.append('file', file);
     setStatus(`Uploading ${file.name}…`);
     try {
-      const r = await api('/api/backgrounds/upload', { method: 'POST', body: fd });
+      const r = await api('api/backgrounds/upload', { method: 'POST', body: fd });
       S.bgModePending = false;
       S.bgCredit = '';
       setBg({ kind: r.kind, value: r.value });
@@ -794,7 +794,7 @@
     res.innerHTML = '';
     const orient = S.style.aspect === '9:16' || S.style.aspect === '4:5' ? 'portrait' : 'landscape';
     try {
-      const items = await api(`/api/stock/search?q=${encodeURIComponent(q)}&kind=${S.stockKind}&orientation=${orient}`);
+      const items = await api(`api/stock/search?q=${encodeURIComponent(q)}&kind=${S.stockKind}&orientation=${orient}`);
       const providers = [...new Set(items.map((i) => i.provider))].map((p) => p[0].toUpperCase() + p.slice(1));
       msg.textContent = items.length ? `${items.length} results from ${providers.join(' & ')} — click one to use it` : 'No results — try other words.';
       for (const it of items) {
@@ -804,7 +804,7 @@
         b.onclick = async () => {
           b.classList.add('loading');
           try {
-            const r = await api('/api/stock/download', { json: { item: it } });
+            const r = await api('api/stock/download', { json: { item: it } });
             S.bgModePending = false;
             S.bgCredit = r.credit || '';
             setBg({ kind: r.kind, value: r.value });
@@ -935,7 +935,7 @@
   // ---- templates ------------------------------------------------------
   function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
   async function loadTemplates() {
-    const r = await api('/api/styles');
+    const r = await api('api/styles');
     S.presets = r.styles;
     S.builtin = r.builtin;
     renderTemplates();
@@ -951,7 +951,7 @@
       const b = document.createElement('button');
       b.className = 'tpl';
       b.dataset.name = name;
-      b.innerHTML = `<img loading="lazy" alt="" src="/api/thumb/template/${encodeURIComponent(name)}?v=${hash(JSON.stringify(st))}"><b>${esc(name)}</b>`;
+      b.innerHTML = `<img loading="lazy" alt="" src="api/thumb/template/${encodeURIComponent(name)}?v=${hash(JSON.stringify(st))}"><b>${esc(name)}</b>`;
       b.onclick = () => applyTemplate(name);
       if (!S.builtin.includes(name)) {
         const d = document.createElement('button');
@@ -963,7 +963,7 @@
           e.stopPropagation();
           if (!confirm(`Delete the template “${name}”?`)) return;
           try {
-            await api('/api/styles/' + encodeURIComponent(name), { method: 'DELETE' });
+            await api('api/styles/' + encodeURIComponent(name), { method: 'DELETE' });
             await loadTemplates();
             toast(`Deleted “${name}”`);
           } catch (x) { toast(x.message, true); }
@@ -993,7 +993,7 @@
     if (!name) { toast('Type a name for your template first.', true); $('#tplName').focus(); return; }
     if (S.presets[name] && !S.builtin.includes(name) && !confirm(`Replace your template “${name}”?`)) return;
     try {
-      await api('/api/styles', { json: { name, style: S.style } });
+      await api('api/styles', { json: { name, style: S.style } });
       await loadTemplates();
       $('#tplName').value = '';
       toast(`Saved “${name}”`);
@@ -1012,7 +1012,7 @@
     const vid = $('#bgVid');
     let usedVideo = false;
     if (bg.kind === 'video' && bg.value) {
-      vid.src = '/api/media?path=' + encodeURIComponent(bg.value);
+      vid.src = 'api/media?path=' + encodeURIComponent(bg.value);
       vid.style.filter = `brightness(${1 - bg.dim}) blur(${(bg.blur * S.k).toFixed(1)}px)`;
       layer.classList.add('playing');
       try { await vid.play(); usedVideo = true; } catch (e) { layer.classList.remove('playing'); }
@@ -1124,8 +1124,9 @@
   }
   async function finish() {
     try {
-      await api('/api/finish', { json: { style: S.style } });
+      await api('api/finish', { json: { style: S.style } });
       S.finished = true;
+      if (S.opts.finish_redirect) { location.href = S.opts.finish_redirect; return; }
       const rendering = /render/i.test(S.opts.finish_label);
       $('#doneMsg').textContent = rendering
         ? 'Rendering continues in the terminal. You can close this tab.'
@@ -1136,7 +1137,7 @@
   }
   async function init() {
     try {
-      [S.opts, S.style] = await Promise.all([api('/api/options'), api('/api/style')]);
+      [S.opts, S.style] = await Promise.all([api('api/options'), api('api/style')]);
     } catch (e) { setStatusRaw('Could not load the editor: ' + e.message); return; }
     S.style.elements = S.style.elements || {};
     S.ref = S.opts.samples[0].ref;

@@ -95,13 +95,88 @@ Plan:
 - [x] Wire review into the CLI: `qvp overlay <audio> --review`
       (detect → browser review → render) via `serve_until_finish`
 
-## Phase 4 — Paid hosted platform  (plan: docs/phase4-paid-platform-plan.html)
-Decisions: Stripe billing · serverless GPU (recommended) · FastAPI + React (recommended)
-- [ ] 4a: wrap `run_overlay` as a serverless GPU function (detect + render split)
-- [ ] 4b: FastAPI — auth, presigned uploads, job CRUD, SSE progress, Postgres + quota
-- [ ] 4c: Stripe Checkout/Portal/webhooks + plan gating (+ Stripe Tax)
-- [ ] 4d: React frontend (auth, upload, review screen port, downloads, billing)
-- [ ] 4e: hardening (rate limits, abuse guards, retention, observability)
+## Phase 4 — Web app: free on your device, paid in the cloud  (revised 2026-11-29, AWAITING APPROVAL)
+Supersedes docs/phase4-paid-platform-plan.html (to be rewritten once approved).
+Measured on Region-2 (85 min recording → 48:38 montage, RTX 2060 / 12 threads):
+- Transcription (whisper-base-ar-quran) runs 20× realtime on CPU alone → GPU optional
+- Render + encode is the real cost: 25–34 min per night; ProRes 4444 = 66 GB,
+  MP4 with background = 0.6–1.5 GB
+Model (no local app; everything on the website):
+- Free, "on this device": the browser does the heavy work. Transcription runs
+  in a Web Worker (Tarteel model as ONNX, WebGPU or WASM); only the words go to
+  the server, which aligns them (same Python) and renders the text layers (the
+  style editor's existing per-element PNGs). The browser composites the layers
+  and encodes MP4 / WebM with WebCodecs, plus the editor pack. The recording
+  never leaves the device; server cost per night is a fraction of a cent.
+  Best on desktop Chrome / Edge; the tab stays open while it works.
+- Paid "Cloud": upload once, close the tab, get an email. Fast parallel render,
+  phones / tablets / old laptops, a whole Ramadan as a batch, full audio
+  cleanup, storage + share links, teams. Credits per recording-hour + Ramadan
+  pass + annual; merchant of record (Paddle or Stripe Managed Payments).
+- Engine stays MIT/public; website, browser engine, cloud and billing in a private repo.
+Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in January.
+
+- [x] 4a Spike (make-or-break): GO. Region-2 (85 min) in Chrome on this PC:
+      - Transcription (WASM/CPU): 16.0 min (fp32, 8 threads), 14.1 min (q8, 4 threads,
+        100 MB model). All 152 ayahs, same 212 spans / 44-45 runs as Python,
+        timings within 0.1 s median. WebGPU was slower (2.7x vs 3.6x on a sample).
+      - Needed: ONNX export with decoder cross-attentions; CTranslate2's default
+        alignment heads (layers 3-5); repair each clip's last-word end (broken in
+        transformers.js) and shift word times -0.24 s
+      - Video (WebCodecs H.264 + mediabunny): full 48.6-min MP4 over the geometric
+        background in 4.1 min (12x realtime; Python took 25 min), 961 MB at 2.5 Mbps,
+        audio in sync (0 ms). Transparent VP9 WebM works (alpha_mode=1), 3x realtime
+      - Open: loudness normalisation in the browser, streaming audio decode
+        (whole file is held in memory), resume after a reload, Safari / Firefox,
+        a real low-end laptop, batching short clips for more speed
+- [ ] 4b Server render speed-up: draw each ayah / fade once instead of piping
+      every frame; layer endpoint for the browser; cloud render split per run
+- [ ] 4c Outputs for editors: "editor pack" (transparent PNG per ayah + timeline
+      file for Premiere / Resolve / Final Cut + SRT), MP4, WebM alpha
+- [ ] 4d+4e Free flow on the website (started 2026-12-02, user: "start building").
+      Private code in C:\Users\mudas\Documents\qvp-web (separate repo, no remote yet;
+      the engine repo is public). Plain ES modules, no build step (static hosting).
+  - [ ] M1 Local end-to-end, no accounts:
+    - [x] Engine: style editor works under a URL prefix (relative URLs) and can
+          send the page back to the project after saving
+    - [x] Server (qvp-web/server): projects on disk; words → align; spans/runs;
+          per-ayah layer PNG + timeline; background clip; style editor mounted per
+          project; model files; COOP/COEP headers
+    - [x] Browser: pick recording → streaming decode to 16 kHz (mediabunny, no
+          whole-file buffer) → chunk → worker transcription with progress/ETA
+    - [x] Browser: results (surahs, ayahs, rakats) → style → render MP4 over the
+          background or transparent WebM, audio cut + loudness to -16 LUFS, written
+          straight to a file the user picks
+    - [x] Test on Region-2 (85 min m4a, Chrome, this PC): 152/152 ayahs, 212 spans,
+          timings within 0.12 s median; transcription 16.5 min, video 5 min (10.6x
+          realtime, 950 MB, -16.1 LUFS, peak -1.4 dB, length within 13 ms); style
+          editor round-trip works. Runs: 52 vs Python's 44 (clip-end fix applied after
+          the run; extra splits are 0.4-0.6 s breaths at the 400 ms merge limit)
+  - [ ] M2 Review page in the browser (audio played from the local file), editor pack
+  - [ ] M3 Resume after reload, unsupported-browser checks, Safari / Firefox, low-end laptop
+  - [ ] M4 Accounts + hosting (needs the user's Supabase / Cloudflare / Modal accounts)
+- [ ] 4f Cloud engine (paid): upload direct to R2, detect + parallel render on
+      Modal, progress + email when ready, retention
+- [ ] 4g Billing: credits ledger, packs, Ramadan pass, annual; MoR checkout +
+      webhooks; first cloud recording free; per-account spend caps
+- [ ] 4h Beta + launch: accuracy check on beta recordings, terms + privacy page,
+      error reporting, spend alerts
+Before public launch:
+- [ ] Validate detection on 2–4 more recordings (different reciters / rooms)
+- [ ] Licences for a paid service: translation editions, Tarteel models, fonts,
+      ffmpeg build in the installer, Pixabay terms
+Domain: the user owns one at Squarespace. Plan: app.<domain> as a CNAME at
+Squarespace → Cloudflare Pages (no nameserver move); downloads via signed R2
+links. Moving nameservers to Cloudflare only if needed later (copy existing
+website + email records first).
+Hosting ($0 to start): site on Cloudflare Pages; API on a Modal web endpoint
+(or Render free); sign-in + database on Supabase (or Neon + separate auth);
+files on R2 (spans/cuts JSON too, keeps the DB tiny). Measured: API needs
+~110 MB RAM, aligning a night takes 0.5 s, a text-layer render 0.1 s.
+Not Render's free Postgres (deleted after 30 days) or Oracle Always Free
+(halved to 2 cores, idle instances reclaimed).
+Accounts the user creates (Claude can't): auth provider, Modal,
+Cloudflare R2, Postgres host, Paddle or Stripe
 
 ## Phase 5 — Polish
 - [ ] Opt-in word-by-word glow (reuse DTW path)

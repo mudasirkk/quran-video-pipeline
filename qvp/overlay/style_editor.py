@@ -327,8 +327,14 @@ def create_app(
     result=None,
     previewer: Previewer | None = None,
     finish_label: str = "Save style",
+    finish_redirect: str | None = None,
 ):
-    """Build the editor app.  ``result['style']`` receives the final style."""
+    """Build the editor app.  ``result['style']`` receives the final style.
+
+    URLs in the page are relative, so the app can be mounted under a prefix
+    (e.g. ``/p/<project>/style/``).  ``finish_redirect``, if given, is where the
+    page goes after a successful save instead of showing "you can close this tab".
+    """
     from flask import Flask
 
     app = Flask(__name__, static_folder=STATIC_DIR, static_url_path="/static")
@@ -340,6 +346,7 @@ def create_app(
         "keys": {},  # stock API keys entered in the page (memory only)
         "previewer": previewer or Previewer(),
         "finish_label": finish_label,
+        "finish_redirect": finish_redirect,
         "media": {style.background.value} if style.background.value else set(),
     }
     _register_core_routes(app, state)
@@ -402,6 +409,7 @@ def _register_core_routes(app, state) -> None:
                     for s, n in zip(samples, counts, strict=True)
                 ],
                 "finish_label": state["finish_label"],
+                "finish_redirect": state["finish_redirect"],
             }
         )
 
