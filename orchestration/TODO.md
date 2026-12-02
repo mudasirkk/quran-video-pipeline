@@ -84,8 +84,10 @@ Plan:
       reciters' passages join up across files. Night 17 checked against the
       hand-made edits: 60/60 sampled ayahs match. Browser vs desktop on the
       88-min night: same 499 ayahs, starts 100 ms apart (median).
-      Open: Night 18 (quiet, garbled transcription) — Fatiha and opening ayahs
-      before the first found ayah are missed; many ayahs flagged low confidence
+      Night 18 (quiet, garbled transcription): rakat openings now recovered
+      (Fatiha + first ayahs) where enough words survive; many ayahs stay
+      flagged low confidence for review. BrAyyub 18 part 1's Fatiha is too
+      garbled to recover.
 
 ## Phase 2 — End-to-end montage (headless)
 - [x] `qvp/overlay/spans.py` — AyahSpan / RecitationRun dataclasses + cuts.json EDL
@@ -236,6 +238,8 @@ Cloudflare R2, Postgres host, Paddle or Stripe
       ayahs; refused across ruku/sujood (long silence, prayer dhikr, slow pace)
 - [x] Browser Whisper stretches words over silence: refrains and a Fatiha
       that stops at 1:6 are handled
+- [x] Rakat openings: a garbled Al-Fatiha and the ayahs before the first found
+      one are recovered by aligning the heard words (`aligner._open_rakats`)
 
 ## Audio cleanup / editor for the overlay pipeline (replaces Audacity)
 Branch `claude/overlay-audio-editor`. Approved: interactive browser editor only

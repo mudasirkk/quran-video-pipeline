@@ -104,6 +104,7 @@ def align_stream(
         spans.extend(_align_segment(segment, corpus))
     _recover_disjoined_letters(spans, toks, corpus)
     _fill_missed_ayahs(spans, toks, corpus)
+    _open_rakats(spans, toks, corpus)
     return spans
 
 
@@ -297,9 +298,20 @@ def _place_missing(missing, texts, words, gap: list[_Tok], lo: int, hi: int) -> 
 
 def _global_align(heard: list[str], corpus_words: list[str]) -> list[tuple[int, int]]:
     """End-to-end alignment; returns (corpus_word, heard_word) pairs that match."""
+    return _align_words(heard, corpus_words)[0]
+
+
+def _align_words(
+    heard: list[str], corpus_words: list[str], *, free_heard_ends: bool = False
+) -> tuple[list[tuple[int, int]], int]:
+    """Align all of ``corpus_words`` to ``heard``; ``(matching pairs, score)``.
+
+    With ``free_heard_ends`` the heard words before and after the match cost
+    nothing (the corpus words sit somewhere inside a longer stretch).
+    """
     m, n = len(heard), len(corpus_words)
     if not m or not n:
-        return []
+        return [], n * GAP
     near = _near_matches(heard, corpus_words)
 
     def score(i: int, j: int) -> int:
@@ -309,7 +321,7 @@ def _global_align(heard: list[str], corpus_words: list[str]) -> list[tuple[int, 
     H = [[0] * (n + 1) for _ in range(m + 1)]
     T = [[0] * (n + 1) for _ in range(m + 1)]
     for i in range(1, m + 1):
-        H[i][0], T[i][0] = i * GAP, 2
+        H[i][0], T[i][0] = (0 if free_heard_ends else i * GAP), 2
     for j in range(1, n + 1):
         H[0][j], T[0][j] = j * GAP, 3
     for i in range(1, m + 1):
@@ -318,9 +330,14 @@ def _global_align(heard: list[str], corpus_words: list[str]) -> list[tuple[int, 
             u = H[i - 1][j] + GAP
             left = H[i][j - 1] + GAP
             H[i][j], T[i][j] = max((d, 1), (u, 2), (left, 3))
+    i = max(range(m + 1), key=lambda k: H[k][n]) if free_heard_ends else m
+    best = H[i][n]
     pairs = []
-    i, j = m, n
-    while i > 0 or j > 0:
+    j = n
+    while j > 0 and (i > 0 or not free_heard_ends):
+        if i == 0:
+            j -= 1
+            continue
         tb = T[i][j]
         if tb == 1:
             if score(i - 1, j - 1) > 0:
@@ -331,7 +348,112 @@ def _global_align(heard: list[str], corpus_words: list[str]) -> list[tuple[int, 
         else:
             j -= 1
     pairs.reverse()
-    return pairs
+    return pairs, best
+
+
+# ---- Rakat openings (garbled Al-Fatiha / first ayahs) -------------------
+
+# A recovered Al-Fatiha needs this many of its words matched (exactly or
+# nearly), and the opening ayahs this share of theirs.
+OPEN_FATIHA_MIN_WORDS = 6
+OPEN_PASSAGE_MIN_SHARE = 0.2
+# Al-Fatiha after the Basmala: 1:2-1:7.
+_FATIHA = [(1, k) for k in range(2, 8)]
+
+
+def _open_rakats(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) -> None:
+    """Recover a rakat's garbled opening before its first found ayah (in place).
+
+    Every rakat is Al-Fatiha, then the surah from where the reciter left off.
+    On a hard recording both can be too garbled to align locally, so the
+    first ayah found is some way in (27:6 at 1:10).  The heard words before
+    it are aligned against Al-Fatiha, if no Fatiha was found, and the rest
+    against the surah's preceding ayahs, trying each start and keeping the
+    best-scoring one.  Recovered ayahs are flagged by their confidence.
+    """
+    pace = _reciter_pace(spans)
+    added: list[AyahSpan] = []
+    for i, b in enumerate(spans):
+        if b.surah == 1 or b.drop or b.ayah == 1:
+            continue
+        prev = spans[i - 1] if i else None
+        fatiha_before = prev is not None and prev.surah == 1
+        if prev is not None and not fatiha_before and _continues(prev, b, toks):
+            continue  # b carries on prev's passage, not a new rakat
+        lo = prev.end_ms if prev is not None else 0
+        lead = [t for t in toks if lo <= t.start_ms and t.end_ms <= b.start_ms]
+        lead = _since_last_break(lead)
+        if not lead:
+            continue
+        if not fatiha_before:
+            fat, lead = _recover_fatiha(lead, corpus)
+            if not fat:
+                continue
+            added.extend(fat)
+            lo = fat[-1].end_ms
+        added.extend(_recover_passage_start(b, lead, lo, pace, corpus))
+    if added:
+        spans.extend(added)
+        spans.sort(key=lambda s: s.start_ms)
+
+
+def _continues(prev: AyahSpan, b: AyahSpan, toks: list[_Tok]) -> bool:
+    """True when nothing between ``prev`` and ``b`` looks like a prayer break."""
+    if b.start_ms - prev.end_ms > BREAK_SILENCE_MS:
+        return False
+    gap = [t for t in toks if prev.end_ms <= t.start_ms and t.end_ms <= b.start_ms]
+    return _one_stretch(prev.end_ms, b.start_ms, gap)
+
+
+def _since_last_break(lead: list[_Tok]) -> list[_Tok]:
+    """The heard words after the last long silence (the rakat's standing)."""
+    for k in range(len(lead) - 1, 0, -1):
+        if lead[k].start_ms - lead[k - 1].end_ms > BREAK_SILENCE_MS:
+            return lead[k:]
+    return lead
+
+
+def _recover_fatiha(lead: list[_Tok], corpus: Corpus) -> tuple[list[AyahSpan], list[_Tok]]:
+    """Al-Fatiha inside ``lead``; returns its spans and the words after it."""
+    texts = [corpus.verse_text[m] for m in _FATIHA]
+    words = [_words(t) for t in texts]
+    flat = [w for ws in words for w in ws]
+    pairs, _ = _align_words([t.norm for t in lead], flat, free_heard_ends=True)
+    if len(pairs) < OPEN_FATIHA_MIN_WORDS:
+        return [], lead
+    first, last = pairs[0][1], pairs[-1][1]
+    lo, hi = lead[first].start_ms, lead[last].end_ms
+    fat = _place_missing(_FATIHA, texts, words, lead[first : last + 1], lo, hi)
+    return fat, lead[last + 1 :]
+
+
+def _recover_passage_start(
+    b: AyahSpan, lead: list[_Tok], lo: int, pace: float, corpus: Corpus
+) -> list[AyahSpan]:
+    """The ayahs of ``b``'s surah recited between ``lo`` and ``b``."""
+    hi = b.start_ms
+    if not lead or hi - lo < 2 * FILL_MIN_MS_PER_WORD * 3:
+        return []
+    heard = [t.norm for t in lead]
+    best = None
+    for start in range(b.ayah - 1, max(0, b.ayah - 1 - FILL_MAX_AYAHS), -1):
+        missing = [(b.surah, k) for k in range(start, b.ayah)]
+        texts = [corpus.verse_text[m] for m in missing]
+        words = [_words(t) or ["_"] for t in texts]
+        n = sum(len(w) for w in words)
+        if (hi - lo) > n * pace * FILL_MAX_PACE:
+            continue  # too few words for this much time: start earlier
+        if (hi - lo) < n * FILL_MIN_MS_PER_WORD:
+            break  # too many words for the time: earlier starts only get worse
+        pairs, score = _align_words(heard, [w for ws in words for w in ws])
+        if best is None or score > best[0]:
+            best = (score, missing, texts, words, len(pairs), n)
+    if best is None:
+        return []
+    _, missing, texts, words, hits, n = best
+    if hits < max(2, OPEN_PASSAGE_MIN_SHARE * n):
+        return []
+    return _place_missing(missing, texts, words, lead, lo, hi)
 
 
 def _heard_end(span: AyahSpan, toks: list[_Tok]) -> int:

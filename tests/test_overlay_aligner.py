@@ -282,3 +282,22 @@ def test_fatiha_stopping_on_a_stretched_word_is_completed():
     assert refs[:6] == [f"1:{a}" for a in range(2, 8)]
     f7 = spans[5]
     assert f7.confidence == 0 and f7.end_ms - f7.start_ms > 5000
+
+
+def _garble(text):
+    # Every other longer word slightly wrong, as on a hard recording.
+    return " ".join(w[:-1] + "ة" if len(w) > 3 and k % 2 else w for k, w in enumerate(text.split()))
+
+
+def test_garbled_rakat_opening_is_recovered():
+    # A rakat: takbeer, a garbled Al-Fatiha and 27:1-3, then 27:4-7 heard well.
+    corpus = load_corpus()
+    s0, t = _stream_from_text("الله أكبر", start_s=0.0)
+    fat = " ".join(_garble(_verse(corpus, 1, a)) for a in range(2, 8))
+    s1, t = _stream_from_text(fat, start_s=t + 1.0, word_dur=0.6)
+    s2, t = _stream_from_text(
+        " ".join(_garble(_verse(corpus, 27, a)) for a in range(1, 4)), start_s=t + 1.0, word_dur=0.6)
+    s3, _ = _stream_of(corpus, [(27, a) for a in range(4, 8)], start=t)
+    spans = align_stream(s0 + s1 + s2 + s3, corpus)
+    assert [s.ref for s in spans] == [f"1:{a}" for a in range(2, 8)] + [f"27:{a}" for a in range(1, 8)]
+    assert all(b.start_ms >= a.end_ms for a, b in zip(spans, spans[1:], strict=False))
