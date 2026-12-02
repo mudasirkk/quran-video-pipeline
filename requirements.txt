@@ -9,6 +9,7 @@ torch>=2.0                   # Required by transformers for CT2 conversion / CUD
 
 # === Quran Data & Text ===
 pyquran                      # 6,236 verses — source of the alignment corpus
+rapidfuzz                    # near-miss word matching in the aligner (garbled ASR)
 
 # === Audio I/O ===
 pydub                        # Cut the recitation montage from the source audio

@@ -125,6 +125,9 @@ class Style:
     outline_color: str = "#000000"
     glow: int = 0  # blur radius of a soft glow behind the text (px)
     glow_color: str = "#f5d48a"
+    # Opt-in: light up each word as it is recited
+    word_highlight: bool = False
+    highlight_color: str = "#ffd166"
     # Panel behind the text block
     panel: bool = False
     panel_color: str = "#000000"
@@ -202,6 +205,7 @@ class Style:
             "translation_color",
             "outline_color",
             "glow_color",
+            "highlight_color",
             "panel_color",
         ):
             hex_to_rgb(getattr(self, name))  # raises on a bad colour
@@ -335,6 +339,8 @@ def to_render_options(style: Style):
         outline_color=hex_to_rgb(style.outline_color),
         glow=int(style.glow),
         glow_color=hex_to_rgb(style.glow_color),
+        word_highlight=bool(style.word_highlight),
+        highlight_color=hex_to_rgb(style.highlight_color),
         panel=bool(style.panel),
         panel_color=hex_to_rgb(style.panel_color),
         panel_opacity=float(style.panel_opacity),

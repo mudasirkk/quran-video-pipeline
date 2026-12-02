@@ -5,6 +5,7 @@
 # are intentionally omitted to keep CI fast.
 
 pyquran            # builds the alignment corpus + backs the quran data tests
+rapidfuzz          # near-miss word matching in the aligner
 Pillow>=10.0       # RGBA frame rendering
 requests           # imported transitively by qvp.quran
 uharfbuzz          # real text shaping + rasterization in render tests

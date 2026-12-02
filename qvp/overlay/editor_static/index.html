@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Style editor</title>
-<link rel="stylesheet" href="/static/editor.css">
+<link rel="stylesheet" href="static/editor.css">
 </head>
 <body>
 <header class="topbar">
@@ -181,6 +181,8 @@
       <label class="field" data-when="panel"><span>Corners</span><input type="range" data-k="panel_radius" data-num min="0" max="60"><output></output></label>
       <h3>Animation</h3>
       <label class="field"><span>Fade in / out</span><input type="range" data-k="fade_ms" data-num min="0" max="1500" step="50"><output data-ms></output></label>
+      <label class="field switch" title="The word being recited lights up; the others are dimmed. Uses the timing of each word."><span>Light up each word as it's recited</span><input type="checkbox" data-k="word_highlight"></label>
+      <label class="field" data-when="word_highlight"><span>Word colour</span><input type="color" data-k="highlight_color"></label>
       <button class="primary-soft" id="playFx">▶ Preview the fade</button>
     </section>
 
@@ -269,7 +271,7 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="doneOverlay" hidden><div><h2>Style saved</h2><p id="doneMsg"></p></div></div>
-<script src="/static/editor.js"></script>
-<script src="/static/tour.js"></script>
+<script src="static/editor.js"></script>
+<script src="static/tour.js"></script>
 </body>
 </html>

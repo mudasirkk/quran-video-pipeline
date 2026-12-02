@@ -360,6 +360,31 @@ def test_style_editor_preview_presets_finish(editor, font):
         "ok"
     ]
     assert event.is_set() and result["style"].position == "top"
+    assert opts["finish_redirect"] is None
+
+
+def test_style_editor_mountable_under_prefix(monkeypatch):
+    """Relative URLs + finish_redirect let a website host one editor per project."""
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    from werkzeug.test import Client
+
+    from qvp.overlay import style_editor
+
+    monkeypatch.setattr(
+        style_editor, "sample_spans", lambda out_dir, limit=6: [_span()]
+    )
+    sub = style_editor.create_app(None, finish_redirect="/p/abc/")
+    outer = DispatcherMiddleware(
+        lambda env, start: start("404 NOT FOUND", []) or [b""], {"/p/abc/style": sub}
+    )
+    client = Client(outer)
+    page = client.get("/p/abc/style/").get_data(as_text=True)
+    assert 'src="static/editor.js"' in page and '"/static/' not in page
+    assert client.get("/p/abc/style/static/editor.js").status_code == 200
+    js = client.get("/p/abc/style/static/editor.js").get_data(as_text=True)
+    assert "'/api/" not in js and '"/api/' not in js and "`/api/" not in js
+    opts = client.get("/p/abc/style/api/options").get_json()
+    assert opts["finish_redirect"] == "/p/abc/"
 
 
 def test_style_editor_layers_layout_and_checks(editor, font):
@@ -547,3 +572,13 @@ def test_ayah_markers(font):
             a, left, _ = f.glyph(g)
             assert r0 <= x + left + a.shape[1] / 2 <= r1  # digits inside the ring
     assert ink_box(med)[0] >= 0
+
+
+def test_green_screen_preset_keys_cleanly():
+    from qvp.overlay.style import Style
+    from qvp.overlay.style_presets import BUILTIN_STYLES
+
+    st = Style.from_dict(BUILTIN_STYLES["Green screen (for editing apps)"])
+    assert st.background.enabled and st.background.kind == "color"
+    assert st.background.value.lower() == "#00b140"
+    assert not st.shadow and st.glow == 0  # soft edges would leave a green fringe

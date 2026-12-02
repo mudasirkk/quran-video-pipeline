@@ -13,3 +13,5 @@
 ## Code Changes
 - Fix root causes, not symptoms. When a pipeline stage fails, trace the full data flow from producer to consumer before patching.
 - Keep helper functions (like `_save_checkpoint`) parallel to their counterparts (like `_load_checkpoint`) for consistency.
+
+- CI runs both `ruff check` and `ruff format --check` on qvp/ tests/; run both before every commit.

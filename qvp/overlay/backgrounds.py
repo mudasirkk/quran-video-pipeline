@@ -84,8 +84,14 @@ def resolve_source(bg: Background, width: int, height: int) -> tuple[str, str]:
     raise ValueError(f"no ffmpeg source for background kind {bg.kind!r}")
 
 
-def input_args(bg: Background, width: int, height: int, fps: int) -> list[str]:
-    """ffmpeg input options (ending in ``-i ...``) for the background."""
+def input_args(
+    bg: Background, width: int, height: int, fps: int, start_frame: int = 0
+) -> list[str]:
+    """ffmpeg input options (ending in ``-i ...``) for the background.
+
+    ``start_frame`` starts a looping video that far in, so a video rendered
+    in chunks plays the background on without a jump at each join.
+    """
     kind, src = resolve_source(bg, width, height)
     if kind == "color":
         r, g, b = hex_to_rgb(src)
@@ -97,10 +103,41 @@ def input_args(bg: Background, width: int, height: int, fps: int) -> list[str]:
         ]
     if kind == "image":
         return ["-loop", "1", "-framerate", str(fps), "-i", src]
-    return ["-stream_loop", "-1", "-i", src]
+    seek = []
+    if start_frame:
+        dur = video_duration(src)
+        offset = (start_frame / fps) % dur if dur else 0
+        if offset > 0:
+            seek = ["-ss", f"{offset:.3f}"]
+    return [*seek, "-stream_loop", "-1", "-i", src]
 
 
-def filter_chain(bg: Background, width: int, height: int, fps: int) -> str:
+def video_duration(path: str, ffprobe: str = "ffprobe") -> float:
+    """Length of a video file in seconds (0 if unknown)."""
+    try:
+        out = subprocess.run(
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        return float(out.strip() or 0)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return 0.0
+
+
+def filter_chain(
+    bg: Background, width: int, height: int, fps: int, start_frame: int = 0
+) -> str:
     """Filters turning the raw background input into a ``width x height`` layer."""
     w, h = width, height
     parts = [f"fps={fps}"]
@@ -111,7 +148,7 @@ def filter_chain(bg: Background, width: int, height: int, fps: int) -> str:
             f"scale={zw}:{zh}:force_original_aspect_ratio=increase",
             f"crop={zw}:{zh}",
             (
-                f"zoompan=z='1.06+0.05*sin(2*PI*on/({fps}*60))'"
+                f"zoompan=z='1.06+0.05*sin(2*PI*(on+{start_frame})/({fps}*60))'"
                 ":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
                 f":d=1:s={w}x{h}:fps={fps}"
             ),
@@ -130,10 +167,12 @@ def filter_chain(bg: Background, width: int, height: int, fps: int) -> str:
     return ",".join(parts)
 
 
-def composite_filter(bg: Background, width: int, height: int, fps: int) -> str:
+def composite_filter(
+    bg: Background, width: int, height: int, fps: int, start_frame: int = 0
+) -> str:
     """``-filter_complex`` putting the text layer (input 0) over input 1."""
     return (
-        f"[1:v]{filter_chain(bg, width, height, fps)}[bg];"
+        f"[1:v]{filter_chain(bg, width, height, fps, start_frame)}[bg];"
         "[bg][0:v]overlay=0:0:format=auto:shortest=1,format=yuv420p[v]"
     )
 

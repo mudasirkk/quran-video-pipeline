@@ -205,6 +205,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--fps", type=int, default=30)
     p.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="parallel video encoders (default: by CPU count; 1 = single pass)",
+    )
+    p.add_argument(
         "--webm",
         action="store_true",
         help="shortcut: write a .webm (VP9 alpha) instead of .mov",
@@ -226,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
         help="open the browser review screen to verify spans before rendering",
     )
     p.add_argument("--review-port", type=int, default=5055)
+    p.add_argument(
+        "--editor-pack",
+        action="store_true",
+        help="also write editor_pack.zip: a PNG per ayah, SRT captions and "
+        "timelines for Premiere Pro / DaVinci Resolve / Final Cut Pro",
+    )
     p.add_argument(
         "--audio-edit",
         action="store_true",
@@ -307,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
             audio_path=audio_path,
             target_lufs=lufs,
             style=style,
+            workers=args.workers,
         )
         summary["overlay"] = rendered["overlay"]
     else:
@@ -322,8 +335,12 @@ def main(argv: list[str] | None = None) -> int:
             do_encode=not args.no_encode,
             target_lufs=lufs,
             style=style,
+            workers=args.workers,
         )
         summary.setdefault("overlay", None)
+
+    if args.editor_pack:
+        summary["editor_pack"] = _write_pack(args, audio_path, style)
 
     print("\n  Overlay pipeline complete:")
     print(f"    recitation spans : {summary['n_spans']}")
@@ -332,7 +349,32 @@ def main(argv: list[str] | None = None) -> int:
     print(f"    checkpoints      : {summary['runs']}, {summary['cuts']}")
     if summary.get("overlay"):
         print(f"    overlay          : {summary['overlay']}")
+    if summary.get("editor_pack"):
+        print(f"    editor pack      : {summary['editor_pack']}")
     return 0
+
+
+_VIDEO_EXT = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mts"}
+
+
+def _write_pack(args, audio_path: str | None, style: Style | None) -> str:
+    from qvp.overlay.editor_pack import write_editor_pack
+
+    dest = os.path.join(args.out_dir, "editor_pack.zip")
+    opts = None
+    if style is None:
+        opts = RenderOptions(show_translation=not args.no_translation)
+    write_editor_pack(
+        args.out_dir,
+        dest,
+        style=style,
+        opts=opts,
+        fps=args.fps,
+        source_name=os.path.basename(audio_path) if audio_path else None,
+        source_has_video=bool(audio_path)
+        and os.path.splitext(audio_path)[1].lower() in _VIDEO_EXT,
+    )
+    return dest
 
 
 def _save_style(style: Style | None, out_dir: str) -> None:
@@ -379,6 +421,7 @@ def _run_batch_cli(
         style=style,
         on_item_start=on_start,
         on_item_done=on_done,
+        workers=args.workers,
     )
 
     done = sum(1 for it in items if it.status == "done")

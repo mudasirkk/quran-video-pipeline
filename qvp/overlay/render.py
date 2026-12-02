@@ -31,7 +31,7 @@ from __future__ import annotations
 import os
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import astuple, dataclass, field
+from dataclasses import astuple, dataclass, field, replace
 from functools import lru_cache
 
 import numpy as np
@@ -91,6 +91,8 @@ class RenderOptions:
     outline_color: RGB = (0, 0, 0)
     glow: int = 0  # glow blur radius in px (0 = off)
     glow_color: RGB = (245, 212, 138)
+    word_highlight: bool = False  # light up the word being recited
+    highlight_color: RGB = (255, 209, 102)
     panel: bool = False
     panel_color: RGB = (0, 0, 0)
     panel_opacity: float = 0.45
@@ -316,6 +318,8 @@ class _Line:
 class _Block:
     lines: list[_Line] = field(default_factory=list)
     spacing: list[int] = field(default_factory=list)  # space *before* each line
+    # id(shaped word) -> index in the ayah's display words (Arabic block only)
+    word_index: dict[int, int] = field(default_factory=dict)
 
     def add(self, line: _Line, space_before: int = 0) -> None:
         self.lines.append(line)
@@ -565,6 +569,7 @@ def _build(span, spec, texts, size, max_w, opts) -> _Block:
         words = [
             _shape_word(_drawable(w, font), font, size) for w in display_words(span)
         ]
+        block.word_index = {id(w): i for i, w in enumerate(words)}
         if opts.medallion_marker:
             words.append(_medallion_marker(span.ayah, font, size))
         elif opts.inline_ayah_marker:
@@ -749,7 +754,7 @@ def _place_auto(span, items, opts: RenderOptions) -> list[_Placed]:
 
     placed, y, i = [], float(top), 0
     for spec, _ in items:
-        el = _Block()
+        el = _Block(word_index=blocks[spec.key].word_index)
         start = None
         while i < len(whole.lines) and owner[i] == spec.key:
             y += whole.spacing[i]
@@ -915,9 +920,140 @@ def _ayah_alpha(span: AyahSpan, t_ms: int, fade_ms: int) -> float:
     return max(0.0, min(1.0, head, tail))
 
 
-def _word_alpha(*args, **kwargs) -> float:  # pragma: no cover - future hook
-    """Placeholder for opt-in word-by-word glow (Phase 5)."""
-    raise NotImplementedError("word-level glow is a future opt-in")
+# ---- Word highlight (opt-in) ---------------------------------------------
+
+_HL_CACHE: dict = {}
+
+
+# Words not being recited are shown at this opacity while one is lit.
+HIGHLIGHT_DIM = 0.45
+
+
+def _arabic_placed(span, opts: RenderOptions, lines):
+    return next(
+        (q for q in _place_elements(span, opts, lines) if q.key == "arabic"), None
+    )
+
+
+def _boxes_of(p, span, opts: RenderOptions) -> list[tuple[int, int, int, int] | None]:
+    boxes: list[tuple[int, int, int, int] | None] = [None] * len(display_words(span))
+    if p is None:
+        return boxes
+    pad = _effect_pad(opts)
+    for line, x, base in p.line_xs():
+        for run in line.runs:
+            k = p.block.word_index.get(id(run))
+            if k is not None and k < len(boxes):
+                half = line.gap / 2
+                # within the word's own line: nothing above or below is touched
+                top = base - line.baseline
+                y0 = max(top, base + line.ink_top - pad)
+                y1 = min(top + line.height, base + line.ink_bottom + pad)
+                boxes[k] = (
+                    max(0, int(x - half)),
+                    max(0, int(y0)),
+                    min(opts.width, int(x + run.width + half + 0.5)),
+                    min(opts.height, int(y1 + 0.5)),
+                )
+            x += run.width + line.gap
+    return boxes
+
+
+def word_boxes(
+    span: AyahSpan, opts: RenderOptions, translation: str | Sequence[str] = ""
+) -> list[tuple[int, int, int, int] | None]:
+    """Each display word's box on the canvas (layout only, nothing drawn)."""
+    lines = _translation_lines(translation) if opts.show_translation else ()
+    return _boxes_of(_arabic_placed(span, opts, lines), span, opts)
+
+
+def render_highlight_layer(
+    span: AyahSpan, opts: RenderOptions, translation: str | Sequence[str] = ""
+) -> tuple[Image.Image, list[tuple[int, int, int, int] | None]]:
+    """The Arabic drawn in the highlight colour, and each display word's box.
+
+    A frame lights word *k* by showing the ayah with its Arabic dimmed and
+    this layer inside ``boxes[k]`` (see :func:`highlight_word`), so an ayah is
+    drawn twice, not once per word.  Boxes reach halfway to the neighbours.
+    """
+    lines = _translation_lines(translation) if opts.show_translation else ()
+    key = (span.surah, span.ayah, span.text, lines, astuple(opts))
+    hit = _HL_CACHE.get(key)
+    if hit is not None:
+        return hit
+    out = Image.new("RGBA", (opts.width, opts.height), (0, 0, 0, 0))
+    p = _arabic_placed(span, opts, lines)
+    boxes = _boxes_of(p, span, opts)
+    if p is not None:
+        hl = replace(
+            opts,
+            glow=max(opts.glow, max(4, p.size // 12)),
+            glow_color=opts.highlight_color,
+        )
+        img, x0, y0 = _draw_element(replace(p, color=opts.highlight_color), hl)
+        _paste(out, img, x0, y0)
+    if len(_HL_CACHE) >= _LAYER_CACHE_MAX:
+        _HL_CACHE.pop(next(iter(_HL_CACHE)))
+    _HL_CACHE[key] = (out, boxes)
+    return out, boxes
+
+
+def display_word_starts(span: AyahSpan, n_display: int) -> list[int | None]:
+    """When each display word starts (see :func:`word_at`); None if unknown."""
+    words = span.words or []
+    out: list[int | None] = [None] * n_display
+    for k, (s, _e) in enumerate(words):
+        d = (
+            k
+            if len(words) == n_display
+            else min(n_display - 1, int(k * n_display / len(words)))
+        )
+        if out[d] is None:
+            out[d] = s
+    return out
+
+
+def highlight_word(
+    layer: Image.Image,
+    hl: Image.Image,
+    box: tuple[int, int, int, int] | None,
+    boxes: list | None = None,
+) -> Image.Image:
+    """``layer`` with the Arabic (inside ``boxes``) dimmed and ``box`` lit."""
+    out = layer.copy()
+    for b in boxes or ():
+        if b and b != box and b[2] > b[0] and b[3] > b[1]:
+            region = out.crop(b)
+            a = region.getchannel("A").point(lambda v: int(v * HIGHLIGHT_DIM))
+            region.putalpha(a)
+            out.paste(region, b[:2])
+    if box and box[2] > box[0] and box[3] > box[1]:
+        region = out.crop(box)
+        region.alpha_composite(hl.crop(box))
+        out.paste(region, box[:2])
+    return out
+
+
+def word_at(span: AyahSpan, n_display: int, t_ms: int) -> int | None:
+    """Index of the display word being recited at ``t_ms`` (None before the first).
+
+    Timings are per canonical word; when the displayed (Uthmani) text splits
+    words differently, positions are mapped proportionally.
+    """
+    words = span.words
+    if not words or n_display <= 0:
+        return None
+    k = None
+    for i, (s, _e) in enumerate(words):
+        if s <= t_ms:
+            k = i
+        else:
+            break
+    if k is None:
+        return None
+    if len(words) == n_display:
+        return k
+    return min(n_display - 1, int(k * n_display / len(words)))
 
 
 def frame_bytes(img: Image.Image) -> bytes:

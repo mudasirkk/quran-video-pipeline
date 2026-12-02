@@ -170,23 +170,13 @@ def runs_for_render(out_dir: str) -> list[RecitationRun]:
     return build_runs(spans)
 
 
-def run_render(
-    out_dir: str,
-    out_path: str = "overlay.mov",
-    *,
-    fps: int = 30,
-    opts: RenderOptions | None = None,
-    audio_path: str | None = None,
-    target_lufs: float | None = TARGET_LUFS,
-    style: Style | None = None,
+def render_inputs(
+    out_dir: str, *, opts: RenderOptions | None = None, style: Style | None = None
 ) -> dict:
-    """Render + encode the video from the detected/reviewed runs.
+    """What a render draws: ``runs``, ``opts``, ``translations``, ``background``.
 
-    Reads ``spans.json`` (post-review), cuts the recitation audio to match,
-    and encodes the montage. Returns a summary with the ``overlay`` path.
-    A *style* (see :mod:`qvp.overlay.style`) sets fonts, layout,
-    translations and background; without one the classic transparent
-    overlay is produced (``opts`` still honoured).
+    Deterministic from the project folder, so machines rendering different
+    parts of one video (see :func:`qvp.overlay.encode.encode_part`) agree.
     """
     editions = None
     background = None
@@ -196,35 +186,77 @@ def run_render(
         background = style.background if style.background.enabled else None
     opts = opts or RenderOptions()
     runs = runs_for_render(out_dir)
+    translations = (
+        _translations(runs, editions) if runs and opts.show_translation else {}
+    )
+    return {
+        "runs": runs,
+        "opts": opts,
+        "translations": translations,
+        "background": background,
+    }
+
+
+def recitation_audio(
+    out_dir: str,
+    runs: list,
+    audio_path: str | None = None,
+    target_lufs: float | None = TARGET_LUFS,
+) -> str | None:
+    """Cut the recitation audio to the montage (WAV in ``out_dir``), or None."""
+    source = _source_audio(out_dir, audio_path)
+    if not source:
+        return None
+    # WAV: sample-exact, so the track lines up with the frames; the encoder
+    # compresses it inside the video file.
+    rec_audio = os.path.join(out_dir, "recitation_audio.wav")
+    try:
+        cut_audio_montage(source, runs, rec_audio, target_lufs=target_lufs)
+    except Exception as exc:
+        print(
+            f"  WARNING: could not cut the recitation audio ({exc}); "
+            "the overlay will be silent."
+        )
+        return None
+    return rec_audio
+
+
+def run_render(
+    out_dir: str,
+    out_path: str = "overlay.mov",
+    *,
+    fps: int = 30,
+    opts: RenderOptions | None = None,
+    audio_path: str | None = None,
+    target_lufs: float | None = TARGET_LUFS,
+    style: Style | None = None,
+    workers: int | None = None,
+) -> dict:
+    """Render + encode the video from the detected/reviewed runs.
+
+    Reads ``spans.json`` (post-review), cuts the recitation audio to match,
+    and encodes the montage. Returns a summary with the ``overlay`` path.
+    A *style* (see :mod:`qvp.overlay.style`) sets fonts, layout,
+    translations and background; without one the classic transparent
+    overlay is produced (``opts`` still honoured).
+    """
+    inp = render_inputs(out_dir, opts=opts, style=style)
+    runs = inp["runs"]
     if not runs:
         return {"overlay": None, "n_runs": 0}
 
     from qvp.overlay.encode import encode_overlay
 
-    source = _source_audio(out_dir, audio_path)
-    rec_audio = None
-    if source:
-        # WAV: sample-exact, so the track lines up with the frames; the
-        # encoder compresses it to AAC inside the overlay file.
-        rec_audio = os.path.join(out_dir, "recitation_audio.wav")
-        try:
-            cut_audio_montage(source, runs, rec_audio, target_lufs=target_lufs)
-        except Exception as exc:
-            print(
-                f"  WARNING: could not cut the recitation audio ({exc}); "
-                "the overlay will be silent."
-            )
-            rec_audio = None
-
-    translations = _translations(runs, editions) if opts.show_translation else {}
+    rec_audio = recitation_audio(out_dir, runs, audio_path, target_lufs)
     encode_overlay(
         runs,
         out_path,
         fps=fps,
-        opts=opts,
+        opts=inp["opts"],
         audio_path=rec_audio,
-        translations=translations,
-        background=background,
+        translations=inp["translations"],
+        background=inp["background"],
+        workers=workers,
     )
     return {"overlay": out_path, "n_runs": len(runs)}
 
@@ -244,6 +276,7 @@ def run_overlay(
     config: dict | None = None,
     target_lufs: float | None = TARGET_LUFS,
     style: Style | None = None,
+    workers: int | None = None,
 ) -> dict:
     """Run detect then render in one pass (the local one-command flow).
 
@@ -258,6 +291,7 @@ def run_overlay(
         config: optional pipeline config passed to the transcriber.
         target_lufs: montage audio loudness (LUFS); ``None`` keeps the source level.
         style: visual style (fonts, translations, background ...).
+        workers: parallel encoders (default: by CPU count; 1 = single pass).
 
     Returns:
         A summary dict with checkpoint paths, counts, and the overlay path.
@@ -279,6 +313,7 @@ def run_overlay(
         audio_path=audio_path,
         target_lufs=target_lufs,
         style=style,
+        workers=workers,
     )
     summary["overlay"] = rendered["overlay"]
     return summary

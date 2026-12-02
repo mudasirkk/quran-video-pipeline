@@ -56,6 +56,20 @@ class Word:
         )
 
 
+def _word_list(raw) -> list[list[int]] | None:
+    """``[[start_ms, end_ms], ...]`` from untrusted JSON, or None."""
+    if not isinstance(raw, list) or len(raw) > 2000:
+        return None
+    out = []
+    for w in raw:
+        try:
+            a, b = int(w[0]), int(w[1])
+        except (TypeError, ValueError, IndexError):
+            return None
+        out.append([a, max(a, b)])
+    return out
+
+
 @dataclass
 class AyahSpan:
     """One ayah located in the audio.
@@ -74,6 +88,9 @@ class AyahSpan:
     matched_words: int = 0  # how many were matched in the audio
     text: str = ""  # canonical Arabic (for rendering)
     drop: bool = False  # excluded from the montage (set in review)
+    # [start_ms, end_ms] per canonical word (heard, or placed between heard
+    # neighbours); None when unknown. Drives the opt-in word highlight.
+    words: list[list[int]] | None = None
 
     @property
     def duration_ms(self) -> int:
@@ -106,6 +123,7 @@ class AyahSpan:
             matched_words=int(d.get("matched_words", 0)),
             text=d.get("text", ""),
             drop=bool(d.get("drop", False)),
+            words=_word_list(d.get("words")),
         )
 
 
