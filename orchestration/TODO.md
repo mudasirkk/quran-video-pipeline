@@ -68,7 +68,8 @@ Plan:
 ## Phase 0 — Alpha overlay spike (prove the output format)
 - [x] `qvp/overlay/render.py` — RGBA transparent frame renderer for one ayah
 - [x] `qvp/overlay/encode.py` — ffmpeg alpha encoder command builder (ProRes 4444 / VP9)
-- [ ] End-to-end: render a known ayah → `overlay.mov`, verify it keys over footage
+- [x] End-to-end: render a known ayah → `overlay.mov`, verify it keys over footage
+      (2026-12-02: ProRes 4444 over test footage, only the text area changes)
 
 ## Phase 1 — Accuracy core: corpus-wide local alignment (make-or-break)
 - [x] `qvp/overlay/corpus.py` — flat 77k-word Quran corpus index, (surah,ayah,idx) tagged
@@ -76,7 +77,7 @@ Plan:
 - [x] `qvp/overlay/aligner.py` — anchor-seeded Smith–Waterman → labeled ayah spans
 - [x] Drop non-recitation automatically (anything not aligned to contiguous Quran)
 - [x] Validated on a real 85-min Taraweeh recording (Region-2.wav): 0 missed ayahs
-- [ ] Validate on 2–4 more recordings (different reciters / rooms). Done so far:
+- [x] Validate on 2–4 more recordings (different reciters / rooms). Done:
       a second 88-min night (51:1–57:29 + Al-Ikhlas, 504 ayahs, every one found
       after the fixes below) and a 6-min Sura Mulk video (67:1–30, all found)
       + 21 masjid recordings, 9 reciters, Nights 17–20 (shared Drive folder).
@@ -216,7 +217,7 @@ Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in Ja
       Left: legal review, licences (see qvp-web docs/licences.md: Saheeh
       International permission), beta with masjid teams
 Before public launch:
-- [ ] Validate detection on 2–4 more recordings (different reciters / rooms) — 2 done
+- [x] Validate detection on more recordings: 24 recordings, 9+ reciters
 - [ ] Licences for a paid service: translation editions, Tarteel models, fonts,
       ffmpeg build in the installer, Pixabay terms
 Domain: the user owns one at Squarespace. Plan: app.<domain> as a CNAME at
