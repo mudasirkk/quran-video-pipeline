@@ -159,6 +159,9 @@ style editor + presets). Validated end-to-end on a real 85-min Taraweeh recordin
 (11 rakats, Al-Baqarah 2:1–2:141 + Al-Fil): every recited ayah found; du'a
 quotations of Quran flagged `drop` by `montage.flag_quotations`; rakats
 numbered from each Al-Fatiha (`montage.starts_rakat`, Basmala optional).
+Also checked on a second night (51:1–57:29, 504 ayahs) and a Sura Mulk video:
+ayahs Whisper missed inside a passage are filled at confidence 0
+(`aligner._fill_missed_ayahs`), so the review screen flags them.
 Not yet: Colab notebook / hosted platform (Phase 4), opt-in word-by-word
 glow (Phase 5). See `orchestration/TODO.md`.
 

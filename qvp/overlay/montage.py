@@ -88,6 +88,11 @@ QUOTE_MAX_AYAHS = 2
 CONTINUATION_MAX_JUMP = 40
 # Ayahs the reciter (or Whisper) may skip inside one passage.
 PASSAGE_SKIP_TOLERANCE = 2
+# A passage that goes back in the mushaf and starts this long after the
+# rakat's recitation is du'a however long it is (e.g. the closing 37:180-182
+# minutes after Al-Ikhlas).  Recitation within a rakat has no such pause; a
+# later passage that moves *forward* may be a rakat whose Fatiha was missed.
+QUOTE_LATE_MS = 60_000
 
 
 def flag_quotations(spans: list[AyahSpan]) -> list[AyahSpan]:
@@ -103,7 +108,8 @@ def flag_quotations(spans: list[AyahSpan]) -> list[AyahSpan]:
     passage, the
     others are kept if they continue it in mushaf order (forwards after it,
     backwards before it) or are long enough to be recitation in their own
-    right; short fragments that do neither are flagged.  Flagged spans stay
+    right; short fragments that do neither are flagged, and so are long ones
+    that go back in the mushaf over a minute later (see ``QUOTE_LATE_MS``).  Flagged spans stay
     in ``spans.json`` so the review screen can restore them.
 
     Returns the flagged spans.
@@ -123,14 +129,19 @@ def flag_quotations(spans: list[AyahSpan]) -> list[AyahSpan]:
             (range(anchor - 1, -1, -1), -1),
         ):
             edge = passages[anchor][-1][0] if step == 1 else passages[anchor][0][0]
+            edge_end = passages[anchor][-1][1].end_ms
             for k in order:
                 p = passages[k]
+                late = False
                 if step == 1:
                     near = edge - 1 <= p[0][0] <= edge + CONTINUATION_MAX_JUMP
+                    late = p[0][0] < edge and p[0][1].start_ms - edge_end > QUOTE_LATE_MS
                 else:
                     near = edge - CONTINUATION_MAX_JUMP <= p[-1][0] <= edge + 1
-                if near or len(p) > QUOTE_MAX_AYAHS:
+                if near or (len(p) > QUOTE_MAX_AYAHS and not late):
                     edge = p[-1][0] if step == 1 else p[0][0]
+                    if step == 1:
+                        edge_end = p[-1][1].end_ms
                     continue
                 for _, s in p:
                     s.drop = True

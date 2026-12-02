@@ -76,7 +76,9 @@ Plan:
 - [x] `qvp/overlay/aligner.py` — anchor-seeded Smith–Waterman → labeled ayah spans
 - [x] Drop non-recitation automatically (anything not aligned to contiguous Quran)
 - [x] Validated on a real 85-min Taraweeh recording (Region-2.wav): 0 missed ayahs
-- [ ] Validate on 2–4 more recordings (different reciters / rooms)
+- [ ] Validate on 2–4 more recordings (different reciters / rooms). Done so far:
+      a second 88-min night (51:1–57:29 + Al-Ikhlas, 504 ayahs, every one found
+      after the fixes below) and a 6-min Sura Mulk video (67:1–30, all found)
 
 ## Phase 2 — End-to-end montage (headless)
 - [x] `qvp/overlay/spans.py` — AyahSpan / RecitationRun dataclasses + cuts.json EDL
@@ -183,7 +185,7 @@ Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in Ja
 - [ ] 4h Beta + launch: accuracy check on beta recordings, terms + privacy page,
       error reporting, spend alerts
 Before public launch:
-- [ ] Validate detection on 2–4 more recordings (different reciters / rooms)
+- [ ] Validate detection on 2–4 more recordings (different reciters / rooms) — 2 done
 - [ ] Licences for a paid service: translation editions, Tarteel models, fonts,
       ffmpeg build in the installer, Pixabay terms
 Domain: the user owns one at Squarespace. Plan: app.<domain> as a CNAME at
@@ -212,6 +214,12 @@ Cloudflare R2, Postgres host, Paddle or Stripe
 - [x] Montage audio loudness-normalized to -16 LUFS by default (two-pass ffmpeg
       loudnorm; `--loudness`, `--no-normalize`)
 - [x] Quiet recordings amplified to speech level before Whisper (`level_for_asr`)
+- [x] Second night: ayahs Whisper never transcribed (silence, or swallowed by
+      one stretched word) are filled between their neighbours at confidence 0
+      (`aligner._fill_missed_ayahs`); a refrain heard once goes to the right
+      ayah (Al-Qamar 54:37/39, Ar-Rahman's repeated ayah); confidence counts
+      only heard words; a long passage going back in the mushaf over a minute
+      after the rakat's recitation is du'a (`montage.QUOTE_LATE_MS`, 37:180-182)
 
 ## Audio cleanup / editor for the overlay pipeline (replaces Audacity)
 Branch `claude/overlay-audio-editor`. Approved: interactive browser editor only

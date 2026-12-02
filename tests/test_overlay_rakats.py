@@ -66,3 +66,18 @@ def test_continuing_recitation_not_flagged():
     spans += _seq(FATIHA_NO_BASMALA + [(2, 10), (2, 12), (2, 13)], 100_000)
     spans += _seq([(3, 1), (3, 2), (3, 3)], 200_000)  # moved on, long enough
     assert flag_quotations(spans) == []
+
+
+def test_late_closing_dua_flagged_even_when_long():
+    # Witr: Fatiha + Al-Ikhlas, then minutes of du'a ending with 37:180-182.
+    spans = _seq(FATIHA_NO_BASMALA + [(112, a) for a in range(1, 5)], 0)
+    spans += _seq([(2, 201)], 200_000)
+    spans += _seq([(37, 180), (37, 181), (37, 182)], 300_000)
+    assert sorted(s.ref for s in flag_quotations(spans)) == ["2:201", "37:180", "37:181", "37:182"]
+
+
+def test_long_passage_going_back_soon_after_is_kept():
+    # Ikhlas, then straight on to a few ayahs from earlier in the mushaf.
+    spans = _seq(FATIHA_NO_BASMALA + [(112, a) for a in range(1, 5)], 0)
+    spans += _seq([(37, 180), (37, 181), (37, 182)], 20_000)
+    assert flag_quotations(spans) == []

@@ -184,3 +184,62 @@ def test_word_end_running_past_the_next_word_is_cut():
     assert out[0].end == 399.59 and ws[0].end == 409.85  # input untouched
     ok = [Word("a", 1.0, 2.0), Word("b", 1.9, 3.0)]  # small overlap is left alone
     assert _tame_long_ends(ok)[0].end == 2.0
+
+
+def _stream_of(corpus, refs, start=0.0, word_dur=0.4, gap=0.05):
+    words, t = [], start
+    for s, a in refs:
+        w, t = _stream_from_text(_verse(corpus, s, a), start_s=t, word_dur=word_dur, gap=gap)
+        words += w
+    return words, t
+
+
+def test_ayah_missed_in_silence_is_filled():
+    # Whisper hears 55:17-21, nothing for ~5 s, then 55:24-26: 22-23 were recited.
+    corpus = load_corpus()
+    s1, t = _stream_of(corpus, [(55, a) for a in range(17, 22)])
+    s2, _ = _stream_of(corpus, [(55, a) for a in range(24, 27)], start=t + 5.0)
+    spans = align_stream(s1 + s2, corpus)
+    assert [s.ref for s in spans] == [f"55:{a}" for a in range(17, 27)]
+    filled = [s for s in spans if s.ayah in (22, 23)]
+    assert all(s.confidence == 0 for s in filled)
+    assert all(s.end_ms > s.start_ms for s in spans)
+    assert filled[0].start_ms >= spans[4].end_ms and filled[-1].end_ms <= spans[7].start_ms
+
+
+def test_ayah_swallowed_by_a_long_word_is_filled():
+    # 55:63 missed; Whisper stretches the next word (55:64, one word) over it.
+    corpus = load_corpus()
+    s1, t = _stream_of(corpus, [(55, 60), (55, 61), (55, 62)])
+    long_word = {"text": _verse(corpus, 55, 64), "start": t, "end": t + 8.0, "probability": 0.9}
+    s2, _ = _stream_of(corpus, [(55, 65), (55, 66)], start=t + 8.05)
+    spans = align_stream(s1 + [long_word] + s2, corpus)
+    assert [s.ref for s in spans] == [f"55:{a}" for a in range(60, 67)]
+    by = {s.ayah: s for s in spans}
+    assert by[63].confidence == 0 and by[63].end_ms - by[63].start_ms >= 1200
+    assert by[64].end_ms - by[64].start_ms >= 1000
+
+
+def test_refrain_goes_back_to_the_ayah_it_ends():
+    # 54:37 ends with the refrain that is also 54:39.  Whisper hears 54:37 up
+    # to the refrain once, then silence (38-39), then 54:40.
+    corpus = load_corpus()
+    s1, t = _stream_of(corpus, [(54, 35), (54, 36), (54, 37)])
+    s2, _ = _stream_of(corpus, [(54, 40), (54, 41)], start=t + 6.0)
+    spans = align_stream(s1 + s2, corpus)
+    assert [s.ref for s in spans] == [f"54:{a}" for a in range(35, 42)]
+    by = {s.ayah: s for s in spans}
+    assert by[37].confidence == 1.0
+    assert by[38].confidence == 0 and by[39].confidence == 0
+    assert by[38].start_ms >= by[37].end_ms
+
+
+def test_confidence_counts_only_heard_words():
+    # Whisper drops the middle of 1:7; the ayah is found but flagged.
+    corpus = load_corpus()
+    words = _verse(corpus, 1, 7).split()
+    s1, t = _stream_of(corpus, [(1, a) for a in range(2, 7)])
+    s2, _ = _stream_from_text(" ".join(words[:1] + words[5:]), start_s=t)
+    spans = align_stream(s1 + s2, corpus)
+    assert spans[-1].ref == "1:7"
+    assert spans[-1].confidence < 0.6
