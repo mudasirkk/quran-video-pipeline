@@ -193,13 +193,28 @@ Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in Ja
     - [x] Low-end stand-in: 1 thread is 1.6x slower than 4 on a 5600X
           (7 min in 136 s); a 2-core laptop needs about the recording's length
     - [ ] Not tested here: real Safari / Firefox, a real low-end laptop
-  - [ ] M4 Accounts + hosting (needs the user's Supabase / Cloudflare / Modal accounts)
-- [ ] 4f Cloud engine (paid): upload direct to R2, detect + parallel render on
-      Modal, progress + email when ready, retention
-- [ ] 4g Billing: credits ledger, packs, Ramadan pass, annual; MoR checkout +
-      webhooks; first cloud recording free; per-account spend caps
-- [ ] 4h Beta + launch: accuracy check on beta recordings, terms + privacy page,
-      error reporting, spend alerts
+  - [ ] M4 Accounts + hosting. Built and tested locally (qvp-web, 2026-12-02);
+        only deploying is left, which needs the user's accounts:
+    - [x] Projects owned by the signed-in account or this browser (signed
+          cookie); Supabase sign-in (email link, Google), device projects move
+          to the account; "Your recordings"
+    - [x] Project store: disk or R2 (S3) synced to a per-container cache
+    - [x] deploy/: Modal API app, Cloudflare Pages proxy + headers, model
+          upload to R2, .env.example, step-by-step README
+    - [ ] Deploy (Supabase, Cloudflare R2 + Pages, Modal, Squarespace CNAME)
+- [x] 4f Cloud engine (code + local tests): multipart upload straight to R2,
+      job on a Modal T4 (transcribe) with the render in parallel pieces on CPU
+      machines, status page, e-mail (Resend), render-only redo after review,
+      daily cleanup (30 / 90 days). Browser-tested end to end with a local
+      runner (7-min recording: 29 s). Not run on Modal yet
+- [x] 4g Billing (code + tests): ledger (SQLite / Supabase Postgres), holds
+      settled to the real length, first cloud recording free, passes, monthly
+      cap, Paddle checkout + signed webhook. Prices are placeholders: the
+      user sets them and the Paddle price ids
+- [ ] 4h Beta + launch: done: deletion, retention, credits / terms / privacy /
+      refund pages (DRAFTS), Sentry (optional), /healthz, budget-alert notes.
+      Left: legal review, licences (see qvp-web docs/licences.md: Saheeh
+      International permission), beta with masjid teams
 Before public launch:
 - [ ] Validate detection on 2–4 more recordings (different reciters / rooms) — 2 done
 - [ ] Licences for a paid service: translation editions, Tarteel models, fonts,
