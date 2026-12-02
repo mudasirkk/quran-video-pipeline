@@ -152,3 +152,35 @@ def test_no_disjoined_recovery_without_letters():
     stream += _stream_from_text(text, start_s=0.5)[0]
     refs = [(s.surah, s.ayah) for s in align_stream(stream, corpus)]
     assert (2, 1) not in refs
+
+
+def test_overlap_cleanup_never_inverts_a_span():
+    from qvp.overlay.aligner import _no_overlap
+    from qvp.overlay.spans import AyahSpan
+
+    a = AyahSpan(1, 5, 393_150, 409_850)  # stretched by a broken word end
+    b = AyahSpan(1, 6, 399_590, 404_250)
+    c = AyahSpan(1, 7, 404_250, 418_390)
+    out = _no_overlap([c, a, b])
+    assert [s.ref for s in out] == ["1:5", "1:6", "1:7"]
+    assert all(s.end_ms > s.start_ms for s in out)
+    assert out[0].end_ms == 399_590
+    # ordinary jitter: the later span starts where the earlier one ends
+    x, y = AyahSpan(2, 1, 0, 1_200), AyahSpan(2, 2, 1_000, 3_000)
+    _no_overlap([x, y])
+    assert (x.end_ms, y.start_ms) == (1_200, 1_200)
+
+
+def test_word_end_running_past_the_next_word_is_cut():
+    from qvp.overlay.aligner import _tame_long_ends
+    from qvp.overlay.spans import Word
+
+    ws = [
+        Word("a", 396.35, 409.85),
+        Word("b", 399.59, 400.63),
+        Word("c", 400.63, 404.25),
+    ]
+    out = _tame_long_ends(ws)
+    assert out[0].end == 399.59 and ws[0].end == 409.85  # input untouched
+    ok = [Word("a", 1.0, 2.0), Word("b", 1.9, 3.0)]  # small overlap is left alone
+    assert _tame_long_ends(ok)[0].end == 2.0

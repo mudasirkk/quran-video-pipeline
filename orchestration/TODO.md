@@ -152,7 +152,18 @@ Target: paid MVP live before Ramadan 2027 (~8 Feb); beta with masjid teams in Ja
           realtime, 950 MB, -16.1 LUFS, peak -1.4 dB, length within 13 ms); style
           editor round-trip works. Runs: 52 vs Python's 44 (clip-end fix applied after
           the run; extra splits are 0.4-0.6 s breaths at the 400 ms merge limit)
-  - [ ] M2 Review page in the browser (audio played from the local file), editor pack
+  - [x] M2 Review page in the browser (audio played from the local file), editor pack
+    - [x] Review: play each ayah from the local file, correct the number, nudge
+          start/end (hear the edge), leave out / put back, "needs a look" filter;
+          saving re-cuts the parts and redraws the layers (cache keyed on style +
+          spans). Tested on Region-2 in Chrome
+    - [x] Editor pack (engine `editor_pack.py`, CLI `--editor-pack`, website
+          button): PNG per ayah, SRT (cut + original timing), FCP7 XML for
+          Premiere / Resolve, FCPXML for Final Cut, cuts.json. 46 MB / 9 s for
+          Region-2. Not yet opened in a real Premiere / Resolve / Final Cut
+    - [x] Found in testing: a transformers.js word with a 13 s end turned 1:6
+          inside out. Engine now cuts such word ends and the overlap tidy-up
+          never inverts a span (Python results unchanged)
   - [ ] M3 Resume after reload, unsupported-browser checks, Safari / Firefox, low-end laptop
   - [ ] M4 Accounts + hosting (needs the user's Supabase / Cloudflare / Modal accounts)
 - [ ] 4f Cloud engine (paid): upload direct to R2, detect + parallel render on

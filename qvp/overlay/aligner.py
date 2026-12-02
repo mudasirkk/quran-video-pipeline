@@ -21,7 +21,7 @@ emitted — that is the skip-non-recitation behaviour, for free.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from qvp.overlay.corpus import Corpus, load_corpus
 from qvp.overlay.spans import AyahSpan, Word
@@ -180,6 +180,36 @@ def _recover_disjoined_letters(
 # ---- Tokenization & segmentation --------------------------------------
 
 
+def _no_overlap(spans: list[AyahSpan]) -> list[AyahSpan]:
+    """Sort spans and remove overlaps without ever turning a span inside out.
+
+    Normally the later span starts where the earlier one ends; when the earlier
+    one runs past the later one's end (a broken word time), it is cut instead.
+    """
+    spans.sort(key=lambda s: s.start_ms)
+    for prev, cur in zip(spans, spans[1:], strict=False):
+        if cur.start_ms < prev.end_ms:
+            if prev.end_ms < cur.end_ms:
+                cur.start_ms = prev.end_ms
+            else:
+                prev.end_ms = max(prev.start_ms + 1, cur.start_ms)
+    return spans
+
+
+def _tame_long_ends(words: list[Word]) -> list[Word]:
+    """End a word where the next starts if it runs past the next word's end.
+
+    Some Whisper runtimes (transformers.js) occasionally give a word an end
+    many seconds late; left alone it stretches its ayah over the next ones.
+    """
+    out = list(words)
+    for i in range(len(out) - 1):
+        w, nxt = out[i], out[i + 1]
+        if w.end > nxt.end and nxt.start > w.start:
+            out[i] = replace(w, end=nxt.start)
+    return out
+
+
 def _tokenize(word_stream) -> list[_Tok]:
     """Flatten Whisper words into normalized tokens carrying their timing.
 
@@ -187,8 +217,10 @@ def _tokenize(word_stream) -> list[_Tok]:
     the parent word's timing (good enough for span boundaries).
     """
     toks: list[_Tok] = []
-    for raw in word_stream:
-        w = raw if isinstance(raw, Word) else Word.from_stream(raw)
+    words = [
+        raw if isinstance(raw, Word) else Word.from_stream(raw) for raw in word_stream
+    ]
+    for w in _tame_long_ends(words):
         norm = normalize_arabic(w.text)
         if not norm:
             continue
@@ -259,11 +291,7 @@ def _align_segment(seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         stack.append((lo, lo + a_lo))
         stack.append((lo + a_hi + 1, hi))
 
-    spans.sort(key=lambda s: s.start_ms)
-    for prev, cur in zip(spans, spans[1:], strict=False):
-        if cur.start_ms < prev.end_ms:
-            cur.start_ms = prev.end_ms
-    return spans
+    return _no_overlap(spans)
 
 
 def _seed_window(seg: list[_Tok], corpus: Corpus) -> tuple[int, int] | None:
@@ -443,8 +471,4 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
         )
 
     # Enforce monotonic, non-overlapping timing (defensive against jitter).
-    spans.sort(key=lambda s: s.start_ms)
-    for prev, cur in zip(spans, spans[1:], strict=False):
-        if cur.start_ms < prev.end_ms:
-            cur.start_ms = prev.end_ms
-    return spans
+    return _no_overlap(spans)
