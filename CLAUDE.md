@@ -162,8 +162,9 @@ numbered from each Al-Fatiha (`montage.starts_rakat`, Basmala optional).
 Also checked on a second night (51:1–57:29, 504 ayahs) and a Sura Mulk video:
 ayahs Whisper missed inside a passage are filled at confidence 0
 (`aligner._fill_missed_ayahs`), so the review screen flags them.
-Not yet: Colab notebook / hosted platform (Phase 4), opt-in word-by-word
-glow (Phase 5). See `orchestration/TODO.md`.
+Phase 5 polish built (green-screen style, opt-in word-by-word highlight).
+Not yet: the hosted platform is built (private qvp-web repo) but not deployed
+(needs the owner's accounts). See `orchestration/TODO.md`.
 
 ## Orchestration
 **Any task greater than 3 steps requires a To-Do list in `orchestration/TODO.md`

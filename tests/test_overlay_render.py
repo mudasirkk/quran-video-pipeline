@@ -269,3 +269,57 @@ def test_parallel_encode_matches_single_pass(tmp_path):
     assert len(outs[1]) == montage_frame_count(runs, fps)
     assert outs[1] == outs[2]  # identical pictures, frame for frame
     assert hashlib.md5("".join(outs[2]).encode()).hexdigest()
+
+
+def test_word_highlight_lights_one_word_and_dims_the_rest():
+    import numpy as np
+
+    from qvp.overlay.render import (
+        display_words,
+        highlight_word,
+        render_ayah_layer,
+        render_highlight_layer,
+        word_at,
+    )
+
+    opts = RenderOptions(width=960, height=540, word_highlight=True, surah_header=False)
+    sp = _span(1, 2, 0, 4000, text="الحمد لله رب العالمين")
+    n = len(display_words(sp))
+    sp.words = [[i * 1000, i * 1000 + 900] for i in range(n)]
+    base = render_ayah_layer(sp, opts, "")
+    hl, boxes = render_highlight_layer(sp, opts, "")
+    assert len(boxes) == n and all(boxes)
+    # boxes don't overlap and run right to left
+    xs = [b[0] for b in boxes]
+    assert xs == sorted(xs, reverse=True)
+    lit = np.asarray(highlight_word(base, hl, boxes[1], boxes)).astype(int)
+    plain = np.asarray(base).astype(int)
+    x0, y0, x1, y1 = boxes[1]
+    assert np.abs(lit[y0:y1, x0:x1] - plain[y0:y1, x0:x1]).sum() > 0  # lit word changed
+    bx0, by0, bx1, by1 = boxes[0]
+    assert (
+        lit[by0:by1, bx0:bx1, 3].sum() < plain[by0:by1, bx0:bx1, 3].sum()
+    )  # others dimmed
+    # outside the Arabic nothing changes (the 1:2 label above)
+    top = min(b[1] for b in boxes)
+    assert (lit[:top] == plain[:top]).all()
+    assert word_at(sp, n, -1) is None and word_at(sp, n, 1500) == 1
+    assert word_at(sp, n, 10_000) == n - 1
+    assert word_at(sp, 2 * n, 1500) == 2  # display text split differently
+
+
+def test_aligner_keeps_word_times():
+    from qvp.overlay.aligner import align_stream
+    from qvp.overlay.corpus import load_corpus
+
+    corpus = load_corpus()
+    words, t = [], 0.0
+    for a in range(2, 8):
+        for w in corpus.verse_text[(1, a)].split():
+            words.append({"text": w, "start": t, "end": t + 0.5})
+            t += 0.6
+    for sp in align_stream(words, corpus):
+        assert sp.words and len(sp.words) == sp.word_count
+        assert sp.words[0][0] >= sp.start_ms and sp.words[-1][1] <= sp.end_ms
+        assert all(a <= b for a, b in sp.words)
+        assert all(p[0] <= q[0] for p, q in zip(sp.words, sp.words[1:], strict=False))

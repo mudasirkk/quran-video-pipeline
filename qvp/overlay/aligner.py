@@ -269,6 +269,35 @@ def _borrow_from_long_words(
     return lo, hi
 
 
+def _timeline(points: list[tuple[int, int]], hi: int):
+    """``at(pos)``: time of word position ``pos`` from monotonic anchor points."""
+
+    def at(pos: int) -> int:
+        for (p0, t0), (p1, t1) in zip(points, points[1:], strict=False):
+            if p0 <= pos <= p1:
+                return (
+                    t0 if p1 == p0 else round(t0 + (t1 - t0) * (pos - p0) / (p1 - p0))
+                )
+        return hi
+
+    return at
+
+
+def word_times(
+    start: int, end: int, n: int, known: dict[int, tuple[int, int]]
+) -> list[list[int]]:
+    """``[start, end]`` for each of ``n`` words: heard ones as heard, the rest
+    spread between their heard neighbours (or the ayah's edges)."""
+    points = [(0, start)]
+    for k in sorted(known):
+        s, e = known[k]
+        if points[-1][0] <= k and points[-1][1] <= s and s <= e <= end:
+            points += [(k, s), (k + 1, e)]
+    points.append((n, end))
+    at = _timeline(points, end)
+    return [[at(k), max(at(k), at(k + 1))] for k in range(n)]
+
+
 def _place_missing(
     missing, texts, words, gap: list[_Tok], lo: int, hi: int
 ) -> list[AyahSpan]:
@@ -286,14 +315,7 @@ def _place_missing(
             points.append((wi + 1, t.end_ms))
             hits.add(wi)
     points.append((n, hi))
-
-    def at(pos: int) -> int:
-        for (p0, t0), (p1, t1) in zip(points, points[1:], strict=False):
-            if p0 <= pos <= p1:
-                return (
-                    t0 if p1 == p0 else round(t0 + (t1 - t0) * (pos - p0) / (p1 - p0))
-                )
-        return hi
+    at = _timeline(points, hi)
 
     out, pos = [], 0
     for (surah, ayah), text, ws in zip(missing, texts, words, strict=True):
@@ -309,6 +331,9 @@ def _place_missing(
                 word_count=len(ws),
                 matched_words=matched,
                 text=text,
+                words=[
+                    [at(k), max(at(k), at(k + 1))] for k in range(pos, pos + len(ws))
+                ],
             )
         )
         pos += len(ws)
@@ -533,6 +558,8 @@ def _return_refrains(spans: list[AyahSpan], toks: list[_Tok], corpus: Corpus) ->
                 and after >= (c.ayah - a.ayah - 1) * 2 * FILL_MIN_MS_PER_WORD
             ):
                 a.end_ms = b.end_ms
+                if a.words and b.words:
+                    a.words = a.words[: len(a.words) - len(b.words)] + b.words
                 a.matched_words = min(a.word_count, a.matched_words + b.matched_words)
                 a.confidence = round(a.matched_words / a.word_count, 3)
                 del spans[i + 1]
@@ -610,6 +637,7 @@ def _recover_disjoined_letters(
                 word_count=1,
                 matched_words=0,
                 text=text,
+                words=[[tok.start_ms, sp.start_ms]],
             )
         )
     if added:
@@ -929,6 +957,7 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
                     "exact": 0,
                     "starts": [],
                     "ends": [],
+                    "wt": {},
                 }
             )
             cur_key = key
@@ -938,6 +967,11 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
             # skipped over (not transcribed) lower the confidence.
             g["matched"].add(tok.word_index)
             g["exact"] += seg[t_idx].norm == tok.norm
+            s0, e0 = seg[t_idx].start_ms, seg[t_idx].end_ms
+            if tok.word_index in g["wt"]:
+                p = g["wt"][tok.word_index]
+                s0, e0 = min(p[0], s0), max(p[1], e0)
+            g["wt"][tok.word_index] = (s0, e0)
             g["starts"].append(seg[t_idx].start_ms)
             g["ends"].append(seg[t_idx].end_ms)
 
@@ -962,6 +996,7 @@ def _pairs_to_spans(pairs, seg: list[_Tok], corpus: Corpus) -> list[AyahSpan]:
                 word_count=wc,
                 matched_words=matched,
                 text=text,
+                words=word_times(min(g["starts"]), max(g["ends"]), wc, g["wt"]),
             )
         )
 

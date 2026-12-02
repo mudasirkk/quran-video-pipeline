@@ -241,7 +241,7 @@ def iter_montage_frames(
     """Yield RGBA frame bytes for the montage (frames ``start``..``stop``)."""
     translations = translations or {}
     blank = frame_bytes(Image.new("RGBA", (opts.width, opts.height), (0, 0, 0, 0)))
-    full: dict[int, bytes] = {}  # id(span) -> bytes of its fully opaque frame
+    full: dict = {}  # (id(span), lit word) -> bytes of its fully opaque frame
     cur_run, si = None, 0
     for k, (run, t_ms) in enumerate(montage_times(runs, fps)):
         if stop is not None and k >= stop:
@@ -259,12 +259,33 @@ def iter_montage_frames(
             yield blank
             continue
         tr = translations.get(span.ref, "")
+        word = _lit_word(span, t_ms, opts, tr)
+        key = (id(span), word)
         if alpha >= 1:
-            if id(span) not in full:
-                full = {id(span): frame_bytes(render_ayah_layer(span, opts, tr))}
-            yield full[id(span)]
+            if key not in full:
+                full = {key: frame_bytes(_ayah_picture(span, opts, tr, word))}
+            yield full[key]
         else:
-            yield frame_bytes(fade(render_ayah_layer(span, opts, tr), alpha))
+            yield frame_bytes(fade(_ayah_picture(span, opts, tr, word), alpha))
+
+
+def _lit_word(span, t_ms: int, opts: RenderOptions, tr) -> int | None:
+    """The word to highlight at ``t_ms`` (None: highlight off or not yet)."""
+    if not opts.word_highlight or not span.words:
+        return None
+    from qvp.overlay.render import display_words, word_at
+
+    return word_at(span, len(display_words(span)), t_ms)
+
+
+def _ayah_picture(span, opts: RenderOptions, tr, word: int | None) -> Image.Image:
+    layer = render_ayah_layer(span, opts, tr)
+    if word is None:
+        return layer
+    from qvp.overlay.render import highlight_word, render_highlight_layer
+
+    hl, boxes = render_highlight_layer(span, opts, tr)
+    return highlight_word(layer, hl, boxes[word] if word < len(boxes) else None, boxes)
 
 
 # ---- Driving ffmpeg ----------------------------------------------------

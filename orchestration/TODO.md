@@ -233,7 +233,11 @@ Accounts the user creates (Claude can't): auth provider, Modal,
 Cloudflare R2, Postgres host, Paddle or Stripe
 
 ## Phase 5 — Polish
-- [ ] Opt-in word-by-word glow (reuse DTW path)
+- [x] Opt-in word-by-word highlight (style `word_highlight` + colour; editor:
+      Effects tab). The aligner keeps each word's time (heard, or placed between
+      heard neighbours); each ayah is drawn twice (normal + lit) and a frame
+      dims the other words and lights the current one inside its box. Engine
+      and browser renders both; tested on real recordings
 - [x] Green-matte fallback: built-in style "Green screen (for editing apps)" (MP4 on
       #00b140, crisp edges); transparent WebM works (audio fixed); translation /
       transliteration toggles already in the style editor
