@@ -355,7 +355,7 @@ def _align_words(
 
 # A recovered Al-Fatiha needs this many of its words matched (exactly or
 # nearly), and the opening ayahs this share of theirs.
-OPEN_FATIHA_MIN_WORDS = 6
+OPEN_FATIHA_MIN_WORDS = 4
 OPEN_PASSAGE_MIN_SHARE = 0.2
 # Al-Fatiha after the Basmala: 1:2-1:7.
 _FATIHA = [(1, k) for k in range(2, 8)]
@@ -419,7 +419,14 @@ def _recover_fatiha(lead: list[_Tok], corpus: Corpus) -> tuple[list[AyahSpan], l
     words = [_words(t) for t in texts]
     flat = [w for ws in words for w in ws]
     pairs, _ = _align_words([t.norm for t in lead], flat, free_heard_ends=True)
-    if len(pairs) < OPEN_FATIHA_MIN_WORDS:
+    # Enough words, in order, from its start through to its end.
+    start_words = len(words[0]) + len(words[1])  # 1:2-1:3
+    end_words = len(flat) - len(words[-1]) - len(words[-2])  # 1:6-1:7
+    if (
+        len(pairs) < OPEN_FATIHA_MIN_WORDS
+        or pairs[0][0] >= start_words
+        or pairs[-1][0] < end_words
+    ):
         return [], lead
     first, last = pairs[0][1], pairs[-1][1]
     lo, hi = lead[first].start_ms, lead[last].end_ms

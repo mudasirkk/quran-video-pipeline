@@ -84,6 +84,7 @@ Plan:
       reciters' passages join up across files. Night 17 checked against the
       hand-made edits: 60/60 sampled ayahs match. Browser vs desktop on the
       88-min night: same 499 ayahs, starts 100 ms apart (median).
+      Browser: Sura Mulk all 30 ayahs; hard Night 18 clip 44 of the desktop's 46.
       Night 18 (quiet, garbled transcription): rakat openings now recovered
       (Fatiha + first ayahs) where enough words survive; many ayahs stay
       flagged low confidence for review. BrAyyub 18 part 1's Fatiha is too
